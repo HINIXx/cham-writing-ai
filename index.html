@@ -261,14 +261,56 @@
     .student-bar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .btn-reset-pill { border: 1px solid var(--border); background: var(--surface-subtle); color: var(--text-secondary); border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .btn-reset-pill:hover { background: var(--surface-hover); color: var(--text); }
-    .ai-box-body { display: flex; flex-direction: column; gap: 7px; padding-top: 8px; margin-top: 7px; border-top: 1px solid var(--border); }
+    .ai-box-body, .doc-sync-body { display: flex; flex-direction: column; gap: 7px; padding-top: 8px; margin-top: 7px; border-top: 1px solid var(--border); }
     .ai-status-dot { font-size: 11px; font-weight: 600; color: var(--text-muted); }
     .ai-status-dot.is-ready { color: var(--accent-text); }
-    .key-row { display: flex; gap: 6px; align-items: center; }
-    .key-row .text-input { background: var(--surface); flex: 1; min-width: 0; }
+    .key-row, .doc-url-row { display: flex; gap: 6px; align-items: center; }
+    .key-row .text-input, .doc-url-row .text-input { background: var(--surface); flex: 1; min-width: 0; font-size: 12px; }
     .ai-box .select-input { background: var(--surface); }
     .ai-link { color: var(--accent-text); font-weight: 600; text-decoration: none; }
     .ai-link:hover { text-decoration: underline; }
+
+    .doc-sync-box {
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      background: var(--surface-subtle); margin-bottom: 4px;
+    }
+    .doc-sync-box summary {
+      cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text);
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; list-style: none;
+    }
+    .doc-sync-box summary::-webkit-details-marker { display: none; }
+    .doc-controls-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .doc-watch-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); cursor: pointer; user-select: none; }
+    .doc-watch-toggle input { accent-color: var(--accent); cursor: pointer; }
+    .doc-status-line {
+      font-size: 11.5px; color: var(--text-secondary); background: var(--surface);
+      border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; line-height: 1.4;
+    }
+    .doc-status-line.is-error { color: var(--err-grammar); background: var(--err-grammar-bg); border-color: var(--err-grammar); }
+    .doc-student-list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; }
+    .doc-student-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px;
+    }
+    .doc-student-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .doc-student-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .doc-student-name { font-size: 12px; font-weight: 600; color: var(--text); }
+    .doc-student-words { font-size: 10.5px; color: var(--text-muted); }
+    .doc-student-preview { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .doc-student-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .doc-badge {
+      font-size: 10.5px; font-weight: 600; border-radius: 5px; padding: 1px 6px;
+      border: 1px solid var(--border); background: var(--surface-subtle); color: var(--text-muted); white-space: nowrap;
+    }
+    .doc-badge.is-queued { color: var(--err-logic); background: var(--err-logic-bg); border-color: var(--err-logic); }
+    .doc-badge.is-grading { color: var(--err-vocab); background: var(--err-vocab-bg); border-color: var(--err-vocab); }
+    .doc-badge.is-done { color: var(--accent-text); background: var(--accent-tint); border-color: var(--accent); }
+    .doc-mini-btn {
+      border: 1px solid var(--border-strong); background: var(--surface-subtle); color: var(--text);
+      border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .doc-mini-btn:hover { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-text); }
+    .streaming-hint { font-style: italic; color: var(--text-muted); font-family: "Be Vietnam Pro", system-ui, sans-serif; font-size: 13.5px; }
 
     .btn-primary {
       width: 100%; border: none; border-radius: 9px; background: var(--accent); color: #FFFFFF;
@@ -301,6 +343,7 @@
     }
     .student-tab:hover { color: var(--text); }
     .student-tab.is-active { background: var(--tab-active-bg); color: var(--tab-active-text); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+    .student-tab.is-streaming { outline: 1.5px solid var(--accent); }
     .tab-pill-sub { font-size: 11.5px; font-weight: 500; opacity: 0.8; }
     .student-meta { font-size: 12.5px; color: var(--text-muted); font-weight: 500; }
 
@@ -574,7 +617,28 @@
       </div>
 
       <div class="field-group">
-        <span class="field-label"><span class="step-num">05</span> Bài làm của học sinh <span class="field-sub">nhiều ảnh hoặc nhiều bài cùng lúc</span></span>
+        <span class="field-label"><span class="step-num">05</span> Bài làm của học sinh <span class="field-sub">link Google Doc chung, ảnh hoặc nhập chữ</span></span>
+        <details class="doc-sync-box" id="doc-sync-box" open>
+          <summary>
+            <span>Google Doc chung cả lớp (3 cột)</span>
+            <span class="ai-status-dot" id="doc-sync-badge">Chưa kết nối</span>
+          </summary>
+          <div class="doc-sync-body">
+            <div class="doc-url-row">
+              <input id="doc-url-input" class="text-input" type="url" placeholder="Dán link Google Doc (Anyone with the link)..." aria-label="Link Google Doc chung cả lớp" />
+              <button type="button" class="btn-secondary" id="doc-sync-btn">Quét Doc</button>
+            </div>
+            <div class="doc-controls-row">
+              <label class="doc-watch-toggle" for="doc-auto-watch">
+                <input type="checkbox" id="doc-auto-watch" />
+                <span>Tự động chấm khi tick Done (15s)</span>
+              </label>
+            </div>
+            <div class="doc-status-line is-hidden" id="doc-status-line" role="status" aria-live="polite"></div>
+            <div class="doc-student-list is-hidden" id="doc-student-list"></div>
+            <p class="field-note">Tạo bảng 3 cột <strong>Tên | Bài viết | Done</strong> và mở chia sẻ <em>Bất kỳ ai có liên kết đều xem được</em>. Học sinh làm xong tick ô Done (hoặc gõ <code>x</code>, <code>done</code>, <code>✅</code>), hệ thống chỉ gửi đúng bài vừa tick để chấm streaming.</p>
+          </div>
+        </details>
         <div class="file-list" id="work-file-list"></div>
         <div class="dropzone" id="work-dropzone" tabindex="0" aria-label="Nhấn vào đây rồi Ctrl+V để dán ảnh hoặc văn bản bài làm">
           <span class="dropzone-main">Nhấn vào đây rồi Ctrl+V để dán ảnh hoặc văn bản bài làm</span>
@@ -760,6 +824,7 @@
       const STORAGE_KEY_API = "cham_writing_gemini_api_key";
       const STORAGE_KEY_MODEL = "cham_writing_gemini_model";
       const STORAGE_KEY_CUSTOM_MODEL = "cham_writing_gemini_custom_model";
+      const STORAGE_KEY_DOC_URL = "cham_writing_google_doc_url";
 
       const LEVEL_INFO = {
         A1: {
@@ -850,7 +915,17 @@
         isGrading: false,
         promptUploads: [],
         workUploads: [],
-        textStudents: []
+        textStudents: [],
+        docUrl: "",
+        docAutoWatch: false,
+        docWatchTimer: null,
+        docSyncing: false,
+        docProcessingQueue: false,
+        docAbortController: null,
+        docRows: [],
+        docGradedMap: new Map(),
+        docPendingQueue: [],
+        docQueuePausedReason: ""
       };
 
       /* -----------------------------
@@ -865,6 +940,13 @@
       const togglePromptTextBtn = document.getElementById("toggle-prompt-text-btn");
       const textStudentsListEl = document.getElementById("text-students-list");
       const addTextStudentBtn = document.getElementById("add-text-student-btn");
+
+      const docSyncBadgeEl = document.getElementById("doc-sync-badge");
+      const docUrlInput = document.getElementById("doc-url-input");
+      const docSyncBtn = document.getElementById("doc-sync-btn");
+      const docAutoWatchInput = document.getElementById("doc-auto-watch");
+      const docStatusLineEl = document.getElementById("doc-status-line");
+      const docStudentListEl = document.getElementById("doc-student-list");
 
       const levelBtns = Array.from(document.querySelectorAll(".level-btn"));
       const levelDescEl = document.getElementById("level-desc");
@@ -1016,7 +1098,10 @@
         state.students.forEach((student, idx) => {
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = "student-tab" + (idx === state.activeStudentIndex ? " is-active" : "");
+          btn.className =
+            "student-tab" +
+            (idx === state.activeStudentIndex ? " is-active" : "") +
+            (student.status === "streaming" ? " is-streaming" : "");
           btn.setAttribute("role", "tab");
           btn.setAttribute("aria-selected", idx === state.activeStudentIndex ? "true" : "false");
 
@@ -1027,6 +1112,8 @@
           subSpan.className = "tab-pill-sub";
           if (student.status === "graded") {
             subSpan.textContent = `${student.errors.length} lỗi`;
+          } else if (student.status === "streaming") {
+            subSpan.textContent = `đang chấm (${student.errors.length})...`;
           } else {
             subSpan.textContent = "chưa chấm";
           }
@@ -1035,7 +1122,7 @@
           btn.addEventListener("click", () => {
             state.activeStudentIndex = idx;
             state.activeGroup = null;
-            if (student.status === "graded" && student.errors.length > 0) {
+            if ((student.status === "graded" || student.status === "streaming") && student.errors.length > 0) {
               state.selectedErrorId = student.errors[0].id;
             } else {
               state.selectedErrorId = null;
@@ -1131,6 +1218,14 @@
 
       function renderEssay(student) {
         essayBodyEl.textContent = "";
+
+        if (student.status === "streaming" && student.tokens.length === 0) {
+          const hint = document.createElement("span");
+          hint.className = "streaming-hint";
+          hint.textContent = "Đang nhận kết quả chấm theo thời gian thực từ Gemini...";
+          essayBodyEl.appendChild(hint);
+          return;
+        }
 
         student.tokens.forEach((token) => {
           if (token.type === "text") {
@@ -1365,7 +1460,7 @@
 
       function selectError(id, scrollEssayIntoView = false) {
         const student = getActiveStudent();
-        if (!student || student.status !== "graded") return;
+        if (!student || (student.status !== "graded" && student.status !== "streaming")) return;
         state.selectedErrorId = id;
         renderEssay(student);
         renderDetailPanel(student);
@@ -1396,12 +1491,12 @@
           emptyStatePanel.classList.remove("is-hidden");
           emptyStateTitleEl.textContent = "Chưa có bài chấm nào";
           emptyStateDescEl.textContent =
-            "Hãy nhập hoặc dán đề bài ở mục 03 (ảnh hoặc chữ), thêm ảnh hoặc văn bản bài làm của học sinh ở mục 05, chọn Level rồi bấm Chấm bài. Mỗi học sinh sẽ hiển thị thành một tab riêng.";
+            "Hãy nhập hoặc dán đề bài ở mục 03 (ảnh hoặc chữ), dán link Google Doc chung hoặc thêm bài làm ở mục 05, chọn Level rồi bấm Chấm bài. Mỗi học sinh sẽ hiển thị thành một tab riêng.";
           document.body.classList.remove("has-bottom-sheet");
           return;
         }
 
-        if (student.status !== "graded") {
+        if (student.status !== "graded" && student.status !== "streaming") {
           gradedPanel.classList.add("is-hidden");
           emptyStatePanel.classList.remove("is-hidden");
           emptyStateTitleEl.textContent = student.emptyTitle || "Chưa có dữ liệu bài làm";
@@ -1529,16 +1624,46 @@
         }
       });
 
+      function stopDocAutoWatch() {
+        state.docAutoWatch = false;
+        docAutoWatchInput.checked = false;
+        if (state.docWatchTimer) {
+          clearInterval(state.docWatchTimer);
+          state.docWatchTimer = null;
+        }
+      }
+
+      function clearDocSessionState() {
+        stopDocAutoWatch();
+        state.docRows = [];
+        state.docGradedMap.clear();
+        state.docPendingQueue = [];
+        state.docQueuePausedReason = "";
+        docSyncBadgeEl.textContent = "Chưa kết nối";
+        docSyncBadgeEl.classList.remove("is-ready");
+        docStatusLineEl.textContent = "";
+        docStatusLineEl.classList.add("is-hidden");
+        docStatusLineEl.classList.remove("is-error");
+        docStudentListEl.textContent = "";
+        docStudentListEl.classList.add("is-hidden");
+      }
+
       function resetClassSession() {
-        if (state.isGrading) {
+        if (state.isGrading || state.docProcessingQueue) {
+          state.docPendingQueue = [];
+          stopDocAutoWatch();
           if (state.abortController) {
             state.abortController.abort(new Error("USER_CANCELLED"));
+          }
+          if (state.docAbortController) {
+            state.docAbortController.abort(new Error("USER_CANCELLED"));
           }
           return;
         }
         clearUploadedFiles();
         clearTextStudents();
         clearPromptText();
+        clearDocSessionState();
         studentNameInput.value = "";
         extraNotesInput.value = "";
         state.students = [];
@@ -1575,6 +1700,8 @@
       let cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
 
       apiKeyInput.value = storageGet(STORAGE_KEY_API);
+      docUrlInput.value = storageGet(STORAGE_KEY_DOC_URL);
+      state.docUrl = docUrlInput.value.trim();
       const savedModel = storageGet(STORAGE_KEY_MODEL, "gemini-4-hydrogen");
       if (Array.from(modelSelect.options).some((opt) => opt.value === savedModel)) {
         modelSelect.value = savedModel;
@@ -1587,6 +1714,11 @@
         storageSet(STORAGE_KEY_API, apiKeyInput.value.trim());
         cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
         updateKeyStatus();
+      });
+
+      docUrlInput.addEventListener("input", () => {
+        state.docUrl = docUrlInput.value.trim();
+        storageSet(STORAGE_KEY_DOC_URL, state.docUrl);
       });
 
       toggleKeyBtn.addEventListener("click", () => {
@@ -2217,7 +2349,9 @@
         return lines.filter(Boolean).join("\n");
       }
 
-      function normalizeStudentResult(raw, uniqueSeed) {
+      function normalizeStudentResult(raw, uniqueSeed, options = {}) {
+        const status = options.status || "graded";
+        const isStreaming = status === "streaming";
         const rawSegments = Array.isArray(raw.segments) ? raw.segments : [];
         const tokens = [];
         const errors = [];
@@ -2245,7 +2379,7 @@
           }
         });
 
-        const topic = String(raw.topicTitle || "Bài viết tiếng Anh").trim();
+        const topic = String(raw.topicTitle || (isStreaming ? "Đang phân tích chủ đề..." : "Bài viết tiếng Anh")).trim();
         const taskType = String(raw.taskType || "").trim();
         const hasPrompt = state.promptUploads.length > 0 || promptTextInput.value.trim().length > 0;
         const metaParts = [];
@@ -2253,46 +2387,67 @@
         if (taskType) metaParts.push(`Dạng bài: ${taskType}`);
         if (topic) metaParts.push(topic);
 
+        const hasCriteria = Array.isArray(raw.promptCriteria) && raw.promptCriteria.length > 0;
+        const hasStrengths = Array.isArray(raw.strengths) && raw.strengths.length > 0;
+        const hasImprovements = Array.isArray(raw.improvements) && raw.improvements.length > 0;
+
         return {
-          id: `ai-student-${uniqueSeed}`,
-          name: String(raw.name || `Học sinh ${uniqueSeed}`).trim(),
-          status: "graded",
+          id: options.id || `ai-student-${uniqueSeed}`,
+          docRowKey: options.docRowKey || "",
+          name: String(raw.name || (isStreaming ? "Đang nhận diện..." : `Học sinh ${uniqueSeed}`)).trim(),
+          status,
           taskType,
           topicTitle: topic,
           promptMeta: metaParts.join(" · ") || "Đối chiếu theo yêu cầu đề bài",
-          promptSummary: String(raw.promptSummary || "Đối chiếu theo nội dung bài viết và yêu cầu đề bài."),
-          promptCriteria: Array.isArray(raw.promptCriteria) && raw.promptCriteria.length
+          promptSummary: String(
+            raw.promptSummary ||
+              (isStreaming
+                ? "Đang tổng hợp yêu cầu đề bài và đối chiếu bài viết..."
+                : "Đối chiếu theo nội dung bài viết và yêu cầu đề bài.")
+          ),
+          promptCriteria: hasCriteria
             ? raw.promptCriteria.map((c) => ({
                 title: String(c.title || "Tiêu chí"),
                 status: c.status === "yes" || c.status === "no" ? c.status : "partial",
                 desc: String(c.desc || "")
               }))
-            : [
-                {
-                  title: "Bám nội dung bài viết",
-                  status: "yes",
-                  desc: "Bài viết triển khai được các ý chính theo chủ đề."
-                }
-              ],
-          strengths: Array.isArray(raw.strengths) && raw.strengths.length
+            : isStreaming
+              ? []
+              : [
+                  {
+                    title: "Bám nội dung bài viết",
+                    status: "yes",
+                    desc: "Bài viết triển khai được các ý chính theo chủ đề."
+                  }
+                ],
+          strengths: hasStrengths
             ? raw.strengths.map((s) => String(s))
-            : ["Bài viết có ý rõ ràng và giữ được mạch kể tự nhiên."],
-          improvements: Array.isArray(raw.improvements) && raw.improvements.length
+            : isStreaming
+              ? []
+              : ["Bài viết có ý rõ ràng và giữ được mạch kể tự nhiên."],
+          improvements: hasImprovements
             ? raw.improvements.map((s) => String(s))
-            : ["Xem lại các lỗi được đánh dấu theo thứ tự ưu tiên ở bảng bên dưới."],
+            : isStreaming
+              ? []
+              : ["Xem lại các lỗi được đánh dấu theo thứ tự ưu tiên ở bảng bên dưới."],
           tokens,
           errors
         };
       }
 
-      async function fetchGenerateContent(apiKey, modelId, body, parentSignal, timeoutMs = 55000) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      function createTimeoutController(parentSignal, timeoutMs) {
         const timeoutCtrl = new AbortController();
         let timedOut = false;
-        const timer = setTimeout(() => {
-          timedOut = true;
-          timeoutCtrl.abort();
-        }, timeoutMs);
+        let timer = null;
+
+        const armTimer = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            timedOut = true;
+            timeoutCtrl.abort();
+          }, timeoutMs);
+        };
+        armTimer();
 
         const onParentAbort = () => timeoutCtrl.abort();
         if (parentSignal) {
@@ -2300,12 +2455,41 @@
           else parentSignal.addEventListener("abort", onParentAbort, { once: true });
         }
 
+        return {
+          signal: timeoutCtrl.signal,
+          resetTimer: armTimer,
+          isTimedOut: () => timedOut,
+          cleanup: () => {
+            clearTimeout(timer);
+            if (parentSignal) parentSignal.removeEventListener("abort", onParentAbort);
+          }
+        };
+      }
+
+      function handleFetchAbortError(err, modelId, timeoutMs, isTimedOut) {
+        if (err && err.name === "AbortError") {
+          if (isTimedOut) {
+            const timeoutErr = new Error(`Model ${modelId} phản hồi quá lâu (hết ${Math.round(timeoutMs / 1000)}s).`);
+            timeoutErr.status = 408;
+            throw timeoutErr;
+          }
+          const cancelErr = new Error("Đã hủy chấm bài.");
+          cancelErr.isUserCancel = true;
+          throw cancelErr;
+        }
+        throw err;
+      }
+
+      async function fetchGenerateContent(apiKey, modelId, body, parentSignal, timeoutMs = 55000) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const ctrl = createTimeoutController(parentSignal, timeoutMs);
+
         try {
           const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
-            signal: timeoutCtrl.signal
+            signal: ctrl.signal
           });
 
           const data = await res.json().catch(() => ({}));
@@ -2317,20 +2501,220 @@
           }
           return data;
         } catch (err) {
-          if (err.name === "AbortError") {
-            if (timedOut) {
-              const timeoutErr = new Error(`Model ${modelId} phản hồi quá lâu (hết ${Math.round(timeoutMs / 1000)}s).`);
-              timeoutErr.status = 408;
-              throw timeoutErr;
-            }
-            const cancelErr = new Error("Đã hủy chấm bài.");
-            cancelErr.isUserCancel = true;
-            throw cancelErr;
-          }
-          throw err;
+          handleFetchAbortError(err, modelId, timeoutMs, ctrl.isTimedOut());
         } finally {
-          clearTimeout(timer);
-          if (parentSignal) parentSignal.removeEventListener("abort", onParentAbort);
+          ctrl.cleanup();
+        }
+      }
+
+      /* -----------------------------
+       * Streaming JSON Incremental Parser
+       * ----------------------------- */
+      function extractJsonStringField(src, key) {
+        const re = new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`);
+        const match = src.match(re);
+        if (!match) return "";
+        try {
+          return JSON.parse(`"${match[1]}"`);
+        } catch (err) {
+          return "";
+        }
+      }
+
+      function extractCompleteArrayObjects(src, key) {
+        const re = new RegExp(`"${key}"\\s*:\\s*\\[`);
+        const match = re.exec(src);
+        if (!match) return [];
+        const items = [];
+        let i = match.index + match[0].length;
+        let inString = false;
+        let escaped = false;
+        let bracketDepth = 1;
+        let braceDepth = 0;
+        let objStart = -1;
+
+        for (; i < src.length; i += 1) {
+          const ch = src[i];
+          if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+          }
+          if (ch === '"') {
+            inString = true;
+            continue;
+          }
+          if (ch === "[") {
+            bracketDepth += 1;
+          } else if (ch === "]") {
+            bracketDepth -= 1;
+            if (bracketDepth === 0) break;
+          } else if (ch === "{") {
+            if (bracketDepth === 1 && braceDepth === 0) objStart = i;
+            braceDepth += 1;
+          } else if (ch === "}") {
+            braceDepth -= 1;
+            if (bracketDepth === 1 && braceDepth === 0 && objStart !== -1) {
+              try {
+                items.push(JSON.parse(src.slice(objStart, i + 1)));
+              } catch (err) {
+                // Ignore incomplete/malformed chunk
+              }
+              objStart = -1;
+            }
+          }
+        }
+        return items;
+      }
+
+      function extractCompleteArrayStrings(src, key) {
+        const re = new RegExp(`"${key}"\\s*:\\s*\\[`);
+        const match = re.exec(src);
+        if (!match) return [];
+        const items = [];
+        let i = match.index + match[0].length;
+        let inString = false;
+        let escaped = false;
+        let bracketDepth = 1;
+        let strStart = -1;
+
+        for (; i < src.length; i += 1) {
+          const ch = src[i];
+          if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') {
+              inString = false;
+              if (bracketDepth === 1 && strStart !== -1) {
+                try {
+                  items.push(JSON.parse(src.slice(strStart, i + 1)));
+                } catch (err) {
+                  // Ignore malformed string
+                }
+                strStart = -1;
+              }
+            }
+            continue;
+          }
+          if (ch === '"') {
+            inString = true;
+            if (bracketDepth === 1) strStart = i;
+          } else if (ch === "[") {
+            bracketDepth += 1;
+          } else if (ch === "]") {
+            bracketDepth -= 1;
+            if (bracketDepth === 0) break;
+          }
+        }
+        return items;
+      }
+
+      function extractPartialStudentFields(studentSlice) {
+        const headerPart = studentSlice.split(/"(?:promptCriteria|segments|strengths|improvements)"\s*:/)[0] || studentSlice;
+        return {
+          name: extractJsonStringField(headerPart, "name"),
+          taskType: extractJsonStringField(headerPart, "taskType"),
+          topicTitle: extractJsonStringField(headerPart, "topicTitle"),
+          promptSummary: extractJsonStringField(headerPart, "promptSummary"),
+          promptCriteria: extractCompleteArrayObjects(studentSlice, "promptCriteria"),
+          segments: extractCompleteArrayObjects(studentSlice, "segments"),
+          strengths: extractCompleteArrayStrings(studentSlice, "strengths"),
+          improvements: extractCompleteArrayStrings(studentSlice, "improvements"),
+          __isPartial: true
+        };
+      }
+
+      function extractPartialStudentsFromStream(rawText) {
+        const clean = String(rawText || "").replace(/^\s*```(?:json)?\s*/i, "");
+        const match = /"students"\s*:\s*\[/.exec(clean);
+        if (!match) return [];
+        const list = [];
+        let i = match.index + match[0].length;
+        let inString = false;
+        let escaped = false;
+        let bracketDepth = 1;
+        let braceDepth = 0;
+        let objStart = -1;
+
+        for (; i < clean.length; i += 1) {
+          const ch = clean[i];
+          if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+          }
+          if (ch === '"') {
+            inString = true;
+            continue;
+          }
+          if (ch === "[") {
+            bracketDepth += 1;
+          } else if (ch === "]") {
+            bracketDepth -= 1;
+            if (bracketDepth === 0) break;
+          } else if (ch === "{") {
+            if (bracketDepth === 1 && braceDepth === 0) objStart = i;
+            braceDepth += 1;
+          } else if (ch === "}") {
+            braceDepth -= 1;
+            if (bracketDepth === 1 && braceDepth === 0 && objStart !== -1) {
+              try {
+                list.push(JSON.parse(clean.slice(objStart, i + 1)));
+              } catch (err) {
+                list.push(extractPartialStudentFields(clean.slice(objStart, i + 1)));
+              }
+              objStart = -1;
+            }
+          }
+        }
+
+        if (objStart !== -1 && braceDepth >= 1) {
+          const partial = extractPartialStudentFields(clean.slice(objStart));
+          if (
+            partial.name ||
+            partial.topicTitle ||
+            partial.promptSummary ||
+            partial.segments.length > 0 ||
+            partial.promptCriteria.length > 0
+          ) {
+            list.push(partial);
+          }
+        }
+
+        return list;
+      }
+
+      function parseGeminiJsonPayload(rawText, finishReason, modelId) {
+        if (!rawText) {
+          const reason = finishReason ? ` (${finishReason})` : "";
+          throw new Error(`Gemini không trả về nội dung văn bản${reason}.`);
+        }
+
+        const cleaned = rawText
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/i, "")
+          .trim();
+
+        try {
+          return JSON.parse(cleaned);
+        } catch (parseErr) {
+          const firstBrace = cleaned.indexOf("{");
+          const lastBrace = cleaned.lastIndexOf("}");
+          if (firstBrace !== -1 && lastBrace > firstBrace) {
+            try {
+              return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+            } catch (innerErr) {
+              // Fall through to structured error check
+            }
+          }
+          if (finishReason === "MAX_TOKENS") {
+            throw new Error(
+              `Kết quả từ ${modelId} bị cắt ngang do vượt giới hạn token đầu ra (MAX_TOKENS). Hãy thử tách bớt số bài trong 1 lượt chấm.`
+            );
+          }
+          throw parseErr;
         }
       }
 
@@ -2353,7 +2737,97 @@
         return null;
       }
 
-      async function callGeminiWithModel(apiKey, modelId, parts, parentSignal, timeoutMs = 70000) {
+      async function fetchStreamGenerateContent(apiKey, modelId, body, parentSignal, timeoutMs, onChunkText) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+        const ctrl = createTimeoutController(parentSignal, timeoutMs);
+
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: ctrl.signal
+          });
+
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+            const err = new Error(msg);
+            err.status = res.status;
+            throw err;
+          }
+
+          if (!res.body || typeof res.body.getReader !== "function") {
+            const fallbackData = await fetchGenerateContent(apiKey, modelId, body, parentSignal, timeoutMs);
+            const candidate = fallbackData && fallbackData.candidates && fallbackData.candidates[0];
+            const fullText =
+              candidate &&
+              candidate.content &&
+              Array.isArray(candidate.content.parts)
+                ? candidate.content.parts.filter((p) => !p.thought).map((p) => p.text || "").join("")
+                : "";
+            return {
+              rawText: fullText,
+              finishReason: candidate ? candidate.finishReason : "",
+              usage: fallbackData ? fallbackData.usageMetadata || null : null
+            };
+          }
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let accumulatedText = "";
+          let finishReason = "";
+          let usage = null;
+
+          const processSseLine = (line) => {
+            if (!line.startsWith("data:")) return;
+            const jsonStr = line.slice(5).trim();
+            if (!jsonStr || jsonStr === "[DONE]") return;
+            try {
+              const payload = JSON.parse(jsonStr);
+              if (payload.usageMetadata) usage = payload.usageMetadata;
+              const candidate = payload.candidates && payload.candidates[0];
+              if (!candidate) return;
+              if (candidate.finishReason) finishReason = candidate.finishReason;
+              const parts = candidate.content && Array.isArray(candidate.content.parts)
+                ? candidate.content.parts
+                : [];
+              const chunkText = parts.filter((p) => !p.thought).map((p) => p.text || "").join("");
+              if (chunkText) {
+                accumulatedText += chunkText;
+                if (typeof onChunkText === "function") {
+                  onChunkText(accumulatedText);
+                }
+              }
+            } catch (err) {
+              // Ignore malformed SSE event
+            }
+          };
+
+          while (true) {
+            const { value, done } = await reader.read();
+            ctrl.resetTimer();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || "";
+            lines.forEach(processSseLine);
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            buffer.split(/\r?\n/).forEach(processSseLine);
+          }
+
+          return { rawText: accumulatedText, finishReason, usage };
+        } catch (err) {
+          handleFetchAbortError(err, modelId, timeoutMs, ctrl.isTimedOut());
+        } finally {
+          ctrl.cleanup();
+        }
+      }
+
+      async function streamGeminiWithModel(apiKey, modelId, parts, parentSignal, timeoutMs = 75000, onPartialStudents = null) {
         const generationConfig = {
           temperature: 0.2,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -2370,9 +2844,33 @@
           generationConfig
         };
 
-        let data;
+        let lastEmitAt = 0;
+        let lastSignature = "";
+        const handleChunkText = (accumulatedText) => {
+          if (typeof onPartialStudents !== "function") return;
+          const now = Date.now();
+          if (now - lastEmitAt < 80) return;
+          lastEmitAt = now;
+          const partialStudents = extractPartialStudentsFromStream(accumulatedText);
+          if (partialStudents.length === 0) return;
+          const sig = partialStudents
+            .map((s) => `${s.name}|${(s.segments || []).length}|${(s.promptCriteria || []).length}|${(s.strengths || []).length}|${(s.improvements || []).length}`)
+            .join(";");
+          if (sig === lastSignature) return;
+          lastSignature = sig;
+          onPartialStudents(partialStudents);
+        };
+
+        let streamRes;
         try {
-          data = await fetchGenerateContent(apiKey, modelId, bodyFast, parentSignal, timeoutMs);
+          streamRes = await fetchStreamGenerateContent(
+            apiKey,
+            modelId,
+            bodyFast,
+            parentSignal,
+            timeoutMs,
+            handleChunkText
+          );
         } catch (err) {
           if (err.status === 400 && /thinking|budget|level|media|token/i.test(err.message || "")) {
             const plainConfig = {
@@ -2380,55 +2878,803 @@
               maxOutputTokens: /token/i.test(err.message || "") ? 8192 : MAX_OUTPUT_TOKENS,
               responseMimeType: "application/json"
             };
-            data = await fetchGenerateContent(
+            streamRes = await fetchStreamGenerateContent(
               apiKey,
               modelId,
               { contents: [{ role: "user", parts }], generationConfig: plainConfig },
               parentSignal,
-              timeoutMs
+              timeoutMs,
+              handleChunkText
             );
           } else {
             throw err;
           }
         }
 
-        const candidate = data && data.candidates && data.candidates[0];
-        const rawText =
-          candidate &&
-          candidate.content &&
-          Array.isArray(candidate.content.parts) &&
-          candidate.content.parts.map((p) => p.text || "").join("");
+        const parsed = parseGeminiJsonPayload(streamRes.rawText, streamRes.finishReason, modelId);
+        return { parsed, usage: streamRes.usage };
+      }
 
-        if (!rawText) {
-          const reason = candidate && candidate.finishReason ? ` (${candidate.finishReason})` : "";
-          throw new Error(`Gemini không trả về nội dung văn bản${reason}.`);
+      async function buildGradingParts(pendingTextEntries, pendingUploads) {
+        const parts = [{ text: buildPromptInstructions(pendingTextEntries, pendingUploads.length) }];
+
+        if (state.promptUploads.length > 0) {
+          parts.push({
+            text: `[TẬP HỢP ${state.promptUploads.length} ẢNH ĐỀ BÀI — HÃY LIÊN KẾT TẤT CẢ CÁC ẢNH NÀY THÀNH BỘ YÊU CẦU & TIÊU CHÍ THỐNG NHẤT]`
+          });
+          const promptParts = await Promise.all(
+            state.promptUploads.map((entry, i) => {
+              setItemStatus(entry, `Đang gửi mảnh đề #${i + 1}...`, [], false);
+              return prepareImagePart(entry.file);
+            })
+          );
+          state.promptUploads.forEach((entry, i) => {
+            parts.push({ text: `[PHẦN ĐỀ BÀI #${i + 1}: ${entry.name}]` });
+            parts.push(promptParts[i]);
+          });
         }
 
-        const cleaned = rawText
-          .replace(/^```(?:json)?\s*/i, "")
-          .replace(/\s*```$/i, "")
-          .trim();
+        if (pendingUploads.length > 0) {
+          parts.push({ text: "[ẢNH BÀI LÀM CỦA HỌC SINH]" });
+          const workParts = await Promise.all(
+            pendingUploads.map((entry) => {
+              setItemStatus(entry, "Đang nhận diện bài làm...", [], false);
+              return prepareImagePart(entry.file);
+            })
+          );
+          workParts.forEach((part) => parts.push(part));
+        }
 
-        try {
-          return JSON.parse(cleaned);
-        } catch (parseErr) {
-          const firstBrace = cleaned.indexOf("{");
-          const lastBrace = cleaned.lastIndexOf("}");
-          if (firstBrace !== -1 && lastBrace > firstBrace) {
-            try {
-              return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
-            } catch (innerErr) {
-              // Fall through to structured error check
+        return parts;
+      }
+
+      function formatUsageSummary(usage) {
+        if (!usage || !usage.totalTokenCount) return "";
+        const inTok = usage.promptTokenCount || 0;
+        const outTok = usage.candidatesTokenCount || 0;
+        return ` · ${usage.totalTokenCount} tokens (vào: ${inTok}, ra: ${outTok})`;
+      }
+
+      /* -----------------------------
+       * Google Doc 3-Column Table Integration
+       * ----------------------------- */
+      function hashText(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i += 1) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0).toString(36);
+      }
+
+      function decodeCssEscapes(str) {
+        return String(str || "").replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, hex) => {
+          const code = parseInt(hex, 16);
+          return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+        });
+      }
+
+      function parseDocCssChecklistRules(doc) {
+        const strikeClasses = new Set();
+        const beforeGlyphRules = [];
+
+        const styleText = Array.from(doc.querySelectorAll("style"))
+          .map((s) => s.textContent || "")
+          .join("\n");
+
+        const ruleRe = /([^{}]+)\{([^}]*)\}/g;
+        let match;
+        while ((match = ruleRe.exec(styleText)) !== null) {
+          const selectorGroup = match[1] || "";
+          const declarations = match[2] || "";
+
+          if (/text-decoration[^;]*line-through/i.test(declarations)) {
+            const clsRe = /\.([a-zA-Z0-9_-]+)/g;
+            let cm;
+            while ((cm = clsRe.exec(selectorGroup)) !== null) {
+              strikeClasses.add(cm[1]);
             }
           }
-          if (candidate && candidate.finishReason === "MAX_TOKENS") {
-            throw new Error(
-              `Kết quả từ ${modelId} bị cắt ngang do vượt giới hạn token đầu ra (MAX_TOKENS). Hãy thử tách bớt số bài trong 1 lượt chấm.`
-            );
+
+          if (/:{1,2}before\b/i.test(selectorGroup)) {
+            const contentMatch = declarations.match(/content\s*:\s*(['"])(.*?)\1/);
+            if (contentMatch) {
+              const decoded = decodeCssEscapes(contentMatch[2]);
+              const isChecked = /[\u2611\u2612\u2713\u2714\u2705]/u.test(decoded);
+              const isUnchecked = /\u2610/u.test(decoded);
+              if (isChecked || isUnchecked) {
+                selectorGroup.split(",").forEach((rawSel) => {
+                  const sel = rawSel.trim();
+                  if (!/:{1,2}before\b/i.test(sel)) return;
+                  const listMatch = sel.match(/\.(lst-kix_[a-zA-Z0-9_-]+)/);
+                  const liMatch = sel.match(/li\.([a-zA-Z0-9_-]+)/);
+                  const bareClsMatch = !listMatch && !liMatch ? sel.match(/\.([a-zA-Z0-9_-]+):{1,2}before/) : null;
+                  const listCls = listMatch ? listMatch[1] : "";
+                  const liCls = liMatch ? liMatch[1] : (bareClsMatch ? bareClsMatch[1] : "");
+                  if (!listCls && !liCls) return;
+                  beforeGlyphRules.push({
+                    listCls,
+                    liCls,
+                    isChecked,
+                    specificity: (listCls ? 1 : 0) + (liCls ? 2 : 0)
+                  });
+                });
+              }
+            }
           }
-          throw parseErr;
+        }
+
+        return { strikeClasses, beforeGlyphRules };
+      }
+
+      function extractCellMultilineText(cell) {
+        if (!cell) return "";
+        const BLOCK_TAGS = new Set(["P", "DIV", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "TR"]);
+        let out = "";
+
+        const walk = (node) => {
+          if (node.nodeType === Node.TEXT_NODE) {
+            out += node.nodeValue || "";
+            return;
+          }
+          if (node.nodeType !== Node.ELEMENT_NODE) return;
+          const tag = node.tagName;
+          if (tag === "BR") {
+            out += "\n";
+            return;
+          }
+          const isBlock = BLOCK_TAGS.has(tag);
+          if (isBlock && out.length > 0 && !out.endsWith("\n")) {
+            out += "\n";
+          }
+          Array.from(node.childNodes).forEach(walk);
+          if (isBlock && !out.endsWith("\n")) {
+            out += "\n";
+          }
+        };
+
+        walk(cell);
+        return out
+          .replace(/\u00a0/g, " ")
+          .replace(/[ \t]+\n/g, "\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+      }
+
+      function hasStrikeStyling(el, strikeClasses) {
+        if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+        const tag = el.tagName;
+        if (tag === "DEL" || tag === "S") return true;
+        const inlineStyle = el.getAttribute("style") || "";
+        if (/line-through/i.test(inlineStyle)) return true;
+        if (el.classList) {
+          for (const cls of el.classList) {
+            if (strikeClasses.has(cls)) return true;
+          }
+        }
+        return false;
+      }
+
+      function isDoneCellChecked(cell, cssRules) {
+        if (!cell) return false;
+        const { strikeClasses, beforeGlyphRules } = cssRules;
+
+        if (cell.querySelector('input[type="checkbox"]:checked, [aria-checked="true"]')) {
+          return true;
+        }
+
+        const listItems = cell.querySelectorAll("li");
+        for (const li of listItems) {
+          const listParent = li.closest("ul, ol");
+          let bestRule = null;
+          for (const rule of beforeGlyphRules) {
+            if (rule.listCls) {
+              const matchesList =
+                (li.classList && li.classList.contains(rule.listCls)) ||
+                (listParent && listParent.classList && listParent.classList.contains(rule.listCls));
+              if (!matchesList) continue;
+            }
+            if (rule.liCls && (!li.classList || !li.classList.contains(rule.liCls))) {
+              continue;
+            }
+            if (!bestRule || rule.specificity >= bestRule.specificity) {
+              bestRule = rule;
+            }
+          }
+          if (bestRule && bestRule.isChecked) return true;
+        }
+
+        const rawText = (cell.textContent || "").replace(/\u00a0/g, " ").trim();
+        if (/[\u2611\u2612\u2705\u2713\u2714]/u.test(rawText)) {
+          return true;
+        }
+
+        const lower = rawText.toLowerCase();
+        if (/^(not done|chưa|chưa xong|chưa done|pending|todo|wait|no|false|0|\[\s*\]|\(\s*\))$/i.test(lower)) {
+          return false;
+        }
+
+        if (/^(done|xong|đã xong|hoàn thành|ok|yes|ready|true|x|v|1|\[[x✓✔]\]|\([x✓✔]\))$/i.test(lower)) {
+          return true;
+        }
+
+        const styledEls = cell.querySelectorAll("li, span, p, del, s");
+        for (const el of styledEls) {
+          if (hasStrikeStyling(el, strikeClasses)) {
+            const elText = (el.textContent || "").replace(/\u00a0/g, " ").trim().toLowerCase();
+            if (!/^(not done|chưa|chưa xong|no)$/i.test(elText)) {
+              return true;
+            }
+          }
+        }
+
+        if (/\u2610/u.test(rawText)) {
+          return false;
+        }
+
+        return false;
+      }
+
+      function detectHeaderMapping(cells) {
+        const texts = cells.map((c) => (c.textContent || "").replace(/\u00a0/g, " ").trim().toLowerCase());
+        let nameIdx = -1;
+        let essayIdx = -1;
+        let doneIdx = -1;
+
+        texts.forEach((txt, idx) => {
+          if (nameIdx === -1 && /^(tên|họ tên|họ và tên|học sinh|student|name)(?:$|\s|[:(/-])/.test(txt)) {
+            nameIdx = idx;
+          } else if (essayIdx === -1 && /(?:^|\s)(bài viết|bài làm|writing|essay|nội dung|text)(?:$|\s|[:(/-])/.test(txt)) {
+            essayIdx = idx;
+          } else if (doneIdx === -1 && /(?:^|\s)(done|xong|tick|trạng thái|status|hoàn thành)(?:$|\s|[:(/-])/.test(txt)) {
+            doneIdx = idx;
+          }
+        });
+
+        const hits = [nameIdx, essayIdx, doneIdx].filter((n) => n !== -1).length;
+        if (hits >= 2) {
+          return {
+            hasHeader: true,
+            nameIdx: nameIdx !== -1 ? nameIdx : 0,
+            essayIdx: essayIdx !== -1 ? essayIdx : 1,
+            doneIdx: doneIdx !== -1 ? doneIdx : 2
+          };
+        }
+
+        return {
+          hasHeader: false,
+          nameIdx: 0,
+          essayIdx: 1,
+          doneIdx: 2
+        };
+      }
+
+      function parseGoogleDocTableHtml(html) {
+        const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+        const cssRules = parseDocCssChecklistRules(doc);
+        const tables = Array.from(doc.querySelectorAll("table"));
+        const rows = [];
+        const nameCounts = new Map();
+        let validTableFound = false;
+
+        tables.forEach((table) => {
+          const directRows = Array.from(table.querySelectorAll("tr")).filter(
+            (tr) => tr.closest("table") === table
+          );
+          if (directRows.length === 0) return;
+
+          const firstCells = Array.from(directRows[0].children).filter(
+            (el) => el.tagName === "TD" || el.tagName === "TH"
+          );
+          if (firstCells.length < 3) return;
+
+          validTableFound = true;
+          const mapping = detectHeaderMapping(firstCells);
+          const startIdx = mapping.hasHeader ? 1 : 0;
+
+          for (let r = startIdx; r < directRows.length; r += 1) {
+            const cells = Array.from(directRows[r].children).filter(
+              (el) => el.tagName === "TD" || el.tagName === "TH"
+            );
+            const maxNeeded = Math.max(mapping.nameIdx, mapping.essayIdx, mapping.doneIdx);
+            if (cells.length <= maxNeeded) continue;
+
+            const rawName = (cells[mapping.nameIdx].textContent || "")
+              .replace(/\u00a0/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            const essay = extractCellMultilineText(cells[mapping.essayIdx]);
+            const isDone = isDoneCellChecked(cells[mapping.doneIdx], cssRules);
+
+            if (!rawName && !essay) continue;
+
+            const displayName = rawName || `Học sinh #${rows.length + 1}`;
+            const baseKey = displayName.toLowerCase();
+            const count = (nameCounts.get(baseKey) || 0) + 1;
+            nameCounts.set(baseKey, count);
+            const rowKey = `${baseKey}#${count}`;
+            const wordCount = essay ? essay.split(/\s+/).filter(Boolean).length : 0;
+
+            rows.push({
+              rowKey,
+              name: displayName,
+              essay,
+              wordCount,
+              isDone,
+              hash: hashText(`${displayName}\n::\n${essay}`)
+            });
+          }
+        });
+
+        return { rows, validTableFound };
+      }
+
+      function setDocStatus(message, isError = false) {
+        state.docStatusMsg = message;
+        state.docStatusError = isError;
+        if (!message) {
+          docStatusLineEl.textContent = "";
+          docStatusLineEl.classList.add("is-hidden");
+          docStatusLineEl.classList.remove("is-error");
+          return;
+        }
+        docStatusLineEl.textContent = message;
+        docStatusLineEl.classList.remove("is-hidden");
+        docStatusLineEl.classList.toggle("is-error", isError);
+      }
+
+      function renderDocStudentList() {
+        docStudentListEl.textContent = "";
+        if (state.docRows.length === 0) {
+          docStudentListEl.classList.add("is-hidden");
+          return;
+        }
+        docStudentListEl.classList.remove("is-hidden");
+
+        state.docRows.forEach((row) => {
+          const item = document.createElement("div");
+          item.className = "doc-student-row";
+
+          const main = document.createElement("div");
+          main.className = "doc-student-main";
+
+          const head = document.createElement("div");
+          head.className = "doc-student-head";
+
+          const nameEl = document.createElement("span");
+          nameEl.className = "doc-student-name";
+          nameEl.textContent = row.name;
+
+          const wordsEl = document.createElement("span");
+          wordsEl.className = "doc-student-words";
+          wordsEl.textContent = `${row.wordCount} từ`;
+
+          const badge = document.createElement("span");
+          const prev = state.docGradedMap.get(row.rowKey);
+          const isQueued = state.docPendingQueue.includes(row.rowKey);
+          const activeTabIdx = state.students.findIndex((s) => s.docRowKey === row.rowKey);
+          const activeTab = activeTabIdx !== -1 ? state.students[activeTabIdx] : null;
+
+          if (!row.essay) {
+            badge.className = "doc-badge";
+            badge.textContent = "Chưa viết";
+          } else if (activeTab && activeTab.status === "streaming") {
+            badge.className = "doc-badge is-grading";
+            badge.textContent = "Đang chấm...";
+          } else if (isQueued) {
+            badge.className = "doc-badge is-queued";
+            badge.textContent = "Chờ hàng đợi";
+          } else if (prev && prev.hash === row.hash) {
+            badge.className = "doc-badge is-done";
+            badge.textContent = "Đã chấm";
+          } else if (row.isDone) {
+            badge.className = "doc-badge is-queued";
+            badge.textContent = "Tick Done";
+          } else {
+            badge.className = "doc-badge";
+            badge.textContent = "Đang viết";
+          }
+
+          head.append(nameEl, wordsEl, badge);
+
+          const preview = document.createElement("div");
+          preview.className = "doc-student-preview";
+          preview.textContent = row.essay
+            ? row.essay.replace(/\s+/g, " ").slice(0, 80)
+            : "(Ô bài viết đang trống)";
+
+          main.append(head, preview);
+
+          const actions = document.createElement("div");
+          actions.className = "doc-student-actions";
+
+          if (activeTab && activeTab.status === "graded" && prev && prev.hash === row.hash) {
+            const viewBtn = document.createElement("button");
+            viewBtn.type = "button";
+            viewBtn.className = "doc-mini-btn";
+            viewBtn.textContent = "Xem";
+            viewBtn.addEventListener("click", () => {
+              const targetIdx = state.students.findIndex((s) => s.docRowKey === row.rowKey);
+              if (targetIdx !== -1) {
+                state.activeStudentIndex = targetIdx;
+                state.activeGroup = null;
+                const stu = state.students[targetIdx];
+                state.selectedErrorId = stu.errors.length ? stu.errors[0].id : null;
+                renderActiveStudent();
+              }
+            });
+            actions.appendChild(viewBtn);
+          }
+
+          if (row.essay && (!activeTab || activeTab.status !== "streaming") && !isQueued) {
+            const gradeRowBtn = document.createElement("button");
+            gradeRowBtn.type = "button";
+            gradeRowBtn.className = "doc-mini-btn";
+            gradeRowBtn.textContent = prev && prev.hash === row.hash ? "Chấm lại" : "Chấm ngay";
+            gradeRowBtn.addEventListener("click", () => {
+              enqueueDocRow(row.rowKey, true);
+              processDocQueue(true);
+            });
+            actions.appendChild(gradeRowBtn);
+          }
+
+          item.append(main, actions);
+          docStudentListEl.appendChild(item);
+        });
+      }
+
+      function enqueueDocRow(rowKey, forceRegrade = false) {
+        if (forceRegrade) {
+          state.docGradedMap.delete(rowKey);
+        }
+        if (!state.docPendingQueue.includes(rowKey)) {
+          state.docPendingQueue.push(rowKey);
+        }
+        renderDocStudentList();
+      }
+
+      function sleepAbortable(ms, signal) {
+        return new Promise((resolve, reject) => {
+          if (signal && signal.aborted) {
+            const err = new Error("Đã hủy.");
+            err.isUserCancel = true;
+            reject(err);
+            return;
+          }
+          const timer = setTimeout(() => {
+            if (signal) signal.removeEventListener("abort", onAbort);
+            resolve();
+          }, ms);
+          const onAbort = () => {
+            clearTimeout(timer);
+            const err = new Error("Đã hủy.");
+            err.isUserCancel = true;
+            reject(err);
+          };
+          if (signal) signal.addEventListener("abort", onAbort, { once: true });
+        });
+      }
+
+      function upsertStreamingStudentTab(docRowKey, studentObj, activateTab) {
+        let idx = docRowKey
+          ? state.students.findIndex((s) => s.docRowKey === docRowKey)
+          : -1;
+        if (idx === -1) {
+          state.students.push(studentObj);
+          idx = state.students.length - 1;
+        } else {
+          state.students[idx] = studentObj;
+        }
+
+        if (activateTab) {
+          state.activeStudentIndex = idx;
+          state.activeGroup = null;
+          if (
+            studentObj.errors.length > 0 &&
+            (!state.selectedErrorId || !studentObj.errors.some((e) => e.id === state.selectedErrorId))
+          ) {
+            state.selectedErrorId = studentObj.errors[0].id;
+          }
+        }
+        renderModeHeader();
+        renderActiveStudent();
+        return idx;
+      }
+
+      async function gradeSingleDocRowStreaming(row, activateOnStart) {
+        const apiKey = apiKeyInput.value.trim();
+        if (!apiKey) {
+          throw new Error("Chưa nhập Gemini API Key để tự động chấm bài.");
+        }
+
+        const existingTabIdx = state.students.findIndex((s) => s.docRowKey === row.rowKey);
+        const tabId = existingTabIdx !== -1 ? state.students[existingTabIdx].id : `doc-student-${Date.now()}-${row.rowKey}`;
+        const seedNum = existingTabIdx !== -1 ? existingTabIdx + 1 : state.students.length + 1;
+
+        const initialPlaceholder = normalizeStudentResult(
+          { name: row.name, segments: [] },
+          seedNum,
+          { id: tabId, docRowKey: row.rowKey, status: "streaming" }
+        );
+        const shouldAutoActivate = activateOnStart || state.students.length === 0;
+        upsertStreamingStudentTab(row.rowKey, initialPlaceholder, shouldAutoActivate);
+        renderDocStudentList();
+
+        const docTextEntry = [
+          {
+            nameInput: { value: row.name },
+            textInput: { value: row.essay }
+          }
+        ];
+        const parts = await buildGradingParts(docTextEntry, []);
+        const candidates = await resolveModelCandidates(apiKey, state.docAbortController.signal);
+        const perModelTimeout = candidates.length === 1 ? 90000 : 75000;
+
+        let result = null;
+        let usedModel = candidates[0];
+        let lastError = null;
+        const attemptErrors = [];
+
+        for (const modelId of candidates) {
+          usedModel = modelId;
+          setDocStatus(`Đang streaming chấm bài của ${row.name} bằng ${modelId}...`, false);
+          try {
+            result = await streamGeminiWithModel(
+              apiKey,
+              modelId,
+              parts,
+              state.docAbortController.signal,
+              perModelTimeout,
+              (partialStudents) => {
+                const rawPartial = partialStudents[0];
+                if (!rawPartial) return;
+                if (!rawPartial.name) rawPartial.name = row.name;
+                const partialNorm = normalizeStudentResult(rawPartial, seedNum, {
+                  id: tabId,
+                  docRowKey: row.rowKey,
+                  status: "streaming"
+                });
+                const isViewingThis =
+                  state.students[state.activeStudentIndex] &&
+                  state.students[state.activeStudentIndex].id === tabId;
+                upsertStreamingStudentTab(row.rowKey, partialNorm, isViewingThis);
+              }
+            );
+            break;
+          } catch (err) {
+            lastError = err;
+            attemptErrors.push(`${modelId}: ${err.message}`);
+            if (err.isUserCancel || err.status === 401 || err.status === 403) {
+              throw err;
+            }
+            if (candidates.length === 1) {
+              throw err;
+            }
+          }
+        }
+
+        if (!result || !result.parsed || !Array.isArray(result.parsed.students) || result.parsed.students.length === 0) {
+          throw lastError || new Error(attemptErrors.join(" | ") || "Không nhận được kết quả chấm.");
+        }
+
+        const finalRaw = result.parsed.students[0];
+        if (!finalRaw.name) finalRaw.name = row.name;
+        const finalNorm = normalizeStudentResult(finalRaw, seedNum, {
+          id: tabId,
+          docRowKey: row.rowKey,
+          status: "graded"
+        });
+        const isViewingThis =
+          state.students[state.activeStudentIndex] &&
+          state.students[state.activeStudentIndex].id === tabId;
+        upsertStreamingStudentTab(row.rowKey, finalNorm, isViewingThis || shouldAutoActivate);
+        if (isViewingThis || shouldAutoActivate) {
+          state.selectedErrorId = finalNorm.errors.length ? finalNorm.errors[0].id : null;
+          renderActiveStudent();
+        }
+
+        state.promptUploads.forEach((entry) => {
+          entry.graded = true;
+          setItemStatus(entry, "Đã đọc đề bài", [], true);
+        });
+
+        state.docGradedMap.set(row.rowKey, {
+          hash: row.hash,
+          studentId: tabId
+        });
+
+        return { usedModel, usage: result.usage };
+      }
+
+      async function processDocQueue(activateFirst = false) {
+        if (state.docProcessingQueue || state.isGrading) return;
+        if (state.docPendingQueue.length === 0) return;
+
+        const apiKey = apiKeyInput.value.trim();
+        if (!apiKey) {
+          document.getElementById("ai-settings-box").open = true;
+          setDocStatus("Có bài đã tick Done — hãy dán Gemini API Key ở dưới để bắt đầu chấm.", true);
+          return;
+        }
+
+        state.docProcessingQueue = true;
+        state.docAbortController = new AbortController();
+        formResetBtn.textContent = "Hủy";
+        let activateNext = activateFirst;
+
+        try {
+          while (state.docPendingQueue.length > 0) {
+            const nextKey = state.docPendingQueue.shift();
+            const row = state.docRows.find((r) => r.rowKey === nextKey);
+            if (!row || !row.essay) continue;
+
+            const prev = state.docGradedMap.get(row.rowKey);
+            if (prev && prev.hash === row.hash) continue;
+
+            const startedAt = Date.now();
+            renderDocStudentList();
+
+            try {
+              const { usedModel, usage } = await gradeSingleDocRowStreaming(row, activateNext);
+              activateNext = false;
+              const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+              const tokInfo = formatUsageSummary(usage);
+              showFeedback(
+                `Đã chấm xong ${row.name} (Google Doc) bằng ${usedModel} trong ${sec}s${tokInfo}.`,
+                false
+              );
+              setDocStatus(
+                `Đã chấm ${row.name} (${sec}s${tokInfo})${state.docPendingQueue.length ? ` · còn ${state.docPendingQueue.length} bài trong hàng đợi` : ""}.`,
+                false
+              );
+              renderDocStudentList();
+
+              if (state.docPendingQueue.length > 0) {
+                await sleepAbortable(1200, state.docAbortController.signal);
+              }
+            } catch (err) {
+              if (err.isUserCancel) {
+                throw err;
+              }
+              if (err.status === 429) {
+                state.docPendingQueue.unshift(nextKey);
+                const retryMatch = String(err.message || "").match(/retry[^\d]*(\d+(?:\.\d+)?)/i);
+                const waitSec = retryMatch ? Math.min(30, Math.max(5, Math.ceil(parseFloat(retryMatch[1])))) : 15;
+                setDocStatus(`Chạm giới hạn Free Tier (429), tự chờ ${waitSec}s rồi chấm tiếp ${row.name}...`, true);
+                renderDocStudentList();
+                await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
+                continue;
+              }
+              setDocStatus(`Lỗi khi chấm ${row.name}: ${err.message}`, true);
+              showFeedback(`Không thể chấm ${row.name}: ${err.message}`, true);
+              if (err.status === 401 || err.status === 403) {
+                state.docPendingQueue = [];
+                stopDocAutoWatch();
+                break;
+              }
+            }
+          }
+        } catch (err) {
+          if (err.isUserCancel) {
+            setDocStatus("Đã dừng hàng đợi chấm Google Doc.", false);
+          }
+        } finally {
+          state.docProcessingQueue = false;
+          state.docAbortController = null;
+          if (!state.isGrading) {
+            formResetBtn.textContent = "Reset lớp";
+          }
+          renderDocStudentList();
         }
       }
+
+      async function syncGoogleDoc({ silent = false, activateOnNew = false } = {}) {
+        const rawUrl = docUrlInput.value.trim();
+        state.docUrl = rawUrl;
+        storageSet(STORAGE_KEY_DOC_URL, rawUrl);
+
+        if (!rawUrl) {
+          if (!silent) {
+            setDocStatus("Hãy dán link Google Doc (chế độ Anyone with the link) trước khi quét.", true);
+            docUrlInput.focus();
+          }
+          return false;
+        }
+
+        if (state.docSyncing) return false;
+        state.docSyncing = true;
+        docSyncBtn.disabled = true;
+        if (!silent) docSyncBtn.textContent = "Đang quét...";
+
+        try {
+          const apiBase = window.location.protocol === "file:" ? "https://cham-writing-ai.vercel.app" : "";
+          const res = await fetch(`${apiBase}/api/fetch-doc?url=${encodeURIComponent(rawUrl)}`, {
+            cache: "no-store"
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = data.error || `Không đọc được Doc (HTTP ${res.status}).`;
+            if (res.status === 400 || res.status === 403 || res.status === 404) {
+              stopDocAutoWatch();
+            }
+            throw new Error(msg);
+          }
+
+          const { rows, validTableFound } = parseGoogleDocTableHtml(data.html);
+          state.docRows = rows;
+
+          if (!validTableFound) {
+            docSyncBadgeEl.textContent = "Chưa thấy bảng";
+            docSyncBadgeEl.classList.remove("is-ready");
+            setDocStatus("Đã mở Doc nhưng chưa thấy bảng 3 cột (Tên | Bài viết | Done).", true);
+            renderDocStudentList();
+            return false;
+          }
+
+          let newlyQueued = 0;
+          let doneCount = 0;
+          rows.forEach((row) => {
+            if (row.isDone && row.essay) {
+              doneCount += 1;
+              const prev = state.docGradedMap.get(row.rowKey);
+              if ((!prev || prev.hash !== row.hash) && !state.docPendingQueue.includes(row.rowKey)) {
+                state.docPendingQueue.push(row.rowKey);
+                newlyQueued += 1;
+              }
+            }
+          });
+
+          docSyncBadgeEl.textContent = `${rows.length} bài · ${doneCount} Done`;
+          docSyncBadgeEl.classList.add("is-ready");
+          renderDocStudentList();
+
+          if (newlyQueued > 0) {
+            setDocStatus(`Phát hiện ${newlyQueued} bài mới tick Done — đang đưa vào hàng đợi streaming...`, false);
+            processDocQueue(activateOnNew);
+          } else if (!state.docProcessingQueue) {
+            setDocStatus(
+              rows.length === 0
+                ? "Bảng chưa có bài viết nào."
+                : `Đã quét ${rows.length} bài (${doneCount} đã tick Done, đang chờ học sinh khác tick Done).`,
+              false
+            );
+          }
+          return true;
+        } catch (err) {
+          docSyncBadgeEl.textContent = "Lỗi kết nối";
+          docSyncBadgeEl.classList.remove("is-ready");
+          setDocStatus(err.message || "Không kết nối được Google Doc.", true);
+          return false;
+        } finally {
+          state.docSyncing = false;
+          docSyncBtn.disabled = false;
+          docSyncBtn.textContent = "Quét Doc";
+        }
+      }
+
+      docSyncBtn.addEventListener("click", () => syncGoogleDoc({ silent: false, activateOnNew: true }));
+
+      docAutoWatchInput.addEventListener("change", () => {
+        if (docAutoWatchInput.checked) {
+          if (!docUrlInput.value.trim()) {
+            docAutoWatchInput.checked = false;
+            setDocStatus("Hãy dán link Google Doc trước khi bật Tự động chấm.", true);
+            docUrlInput.focus();
+            return;
+          }
+          state.docAutoWatch = true;
+          syncGoogleDoc({ silent: false, activateOnNew: true });
+          state.docWatchTimer = setInterval(() => {
+            if (!state.docAutoWatch || state.docSyncing || state.docProcessingQueue || state.isGrading) {
+              return;
+            }
+            syncGoogleDoc({ silent: true, activateOnNew: false });
+          }, 15000);
+        } else {
+          stopDocAutoWatch();
+          setDocStatus("Đã tắt tự động quét Doc (vẫn có thể bấm Quét Doc hoặc Chấm ngay bất cứ lúc nào).", false);
+        }
+      });
 
       async function handleGradeWithAI() {
         if (state.isGrading) return;
@@ -2438,9 +3684,10 @@
         const pendingTextEntries = state.textStudents.filter(
           (t) => !t.graded && t.textInput.value.trim().length > 0
         );
-        const hasAnyRealInput =
+        const hasAnyManualInput =
           state.workUploads.length > 0 ||
           state.textStudents.some((t) => t.textInput.value.trim().length > 0);
+        const hasDocUrl = docUrlInput.value.trim().length > 0;
 
         if (!apiKey) {
           document.getElementById("ai-settings-box").open = true;
@@ -2452,15 +3699,24 @@
           return;
         }
 
-        if (!hasAnyRealInput) {
+        if (!hasAnyManualInput && hasDocUrl) {
+          await syncGoogleDoc({ silent: false, activateOnNew: true });
+          return;
+        }
+
+        if (!hasAnyManualInput) {
           showFeedback(
-            "Hãy thêm ít nhất 1 ảnh bài làm hoặc bấm \"+ Thêm bài viết học sinh\" để nhập bài cần chấm.",
+            "Hãy dán link Google Doc chung, thêm ít nhất 1 ảnh bài làm hoặc bấm \"+ Thêm bài viết học sinh\".",
             true
           );
           return;
         }
 
         if (pendingUploads.length === 0 && pendingTextEntries.length === 0) {
+          if (hasDocUrl) {
+            await syncGoogleDoc({ silent: false, activateOnNew: true });
+            return;
+          }
           showFeedback(
             "Các bài bạn vừa nhập đều đã chấm xong. Hãy thêm ảnh/bài viết mới để chấm thêm tab học sinh, hoặc bấm \"Reset lớp mới\".",
             false
@@ -2484,35 +3740,12 @@
           updateTimerUI();
         }, 1000);
 
+        const baseIndex = state.students.length;
+        const streamBatchSeed = Date.now();
+        let streamedTabCount = 0;
+
         try {
-          const parts = [{ text: buildPromptInstructions(pendingTextEntries, pendingUploads.length) }];
-
-          if (state.promptUploads.length > 0) {
-            parts.push({
-              text: `[TẬP HỢP ${state.promptUploads.length} ẢNH ĐỀ BÀI — HÃY LIÊN KẾT TẤT CẢ CÁC ẢNH NÀY THÀNH BỘ YÊU CẦU & TIÊU CHÍ THỐNG NHẤT]`
-            });
-            const promptParts = await Promise.all(
-              state.promptUploads.map((entry, i) => {
-                setItemStatus(entry, `Đang gửi mảnh đề #${i + 1}...`, [], false);
-                return prepareImagePart(entry.file);
-              })
-            );
-            state.promptUploads.forEach((entry, i) => {
-              parts.push({ text: `[PHẦN ĐỀ BÀI #${i + 1}: ${entry.name}]` });
-              parts.push(promptParts[i]);
-            });
-          }
-
-          if (pendingUploads.length > 0) {
-            parts.push({ text: "[ẢNH BÀI LÀM CỦA HỌC SINH]" });
-            const workParts = await Promise.all(
-              pendingUploads.map((entry) => {
-                setItemStatus(entry, "Đang nhận diện bài làm...", [], false);
-                return prepareImagePart(entry.file);
-              })
-            );
-            workParts.forEach((part) => parts.push(part));
-          }
+          const parts = await buildGradingParts(pendingTextEntries, pendingUploads);
 
           pendingTextEntries.forEach((entry) => {
             entry.statusSpan.textContent = "Đang chấm...";
@@ -2520,23 +3753,52 @@
           });
 
           const candidates = await resolveModelCandidates(apiKey, state.abortController.signal);
-          let parsed = null;
+          let result = null;
           let usedModel = candidates[0];
           let lastError = null;
           const attemptErrors = [];
-          const perModelTimeout = candidates.length === 1 ? 90000 : 70000;
+          const perModelTimeout = candidates.length === 1 ? 90000 : 75000;
+
+          const applyStreamedBatch = (rawStudents, isFinal) => {
+            rawStudents.forEach((st, i) => {
+              const tabId = `ai-batch-${streamBatchSeed}-${i}`;
+              const norm = normalizeStudentResult(st, baseIndex + i + 1, {
+                id: tabId,
+                status: isFinal || !st.__isPartial ? "graded" : "streaming"
+              });
+              const targetIdx = baseIndex + i;
+              if (targetIdx < state.students.length) {
+                state.students[targetIdx] = norm;
+              } else {
+                state.students.push(norm);
+                streamedTabCount += 1;
+                if (streamedTabCount === 1 && baseIndex === 0) {
+                  state.activeStudentIndex = 0;
+                }
+              }
+            });
+            if (state.students[state.activeStudentIndex]) {
+              const cur = state.students[state.activeStudentIndex];
+              if (cur.errors.length > 0 && !cur.errors.some((e) => e.id === state.selectedErrorId)) {
+                state.selectedErrorId = cur.errors[0].id;
+              }
+            }
+            renderModeHeader();
+            renderActiveStudent();
+          };
 
           for (const modelId of candidates) {
             usedModel = modelId;
-            currentStageMsg = `Đang phân tích và chấm bài bằng ${modelId}`;
+            currentStageMsg = `Đang streaming chấm bài bằng ${modelId}`;
             updateTimerUI();
             try {
-              parsed = await callGeminiWithModel(
+              result = await streamGeminiWithModel(
                 apiKey,
                 modelId,
                 parts,
                 state.abortController.signal,
-                perModelTimeout
+                perModelTimeout,
+                (partialStudents) => applyStreamedBatch(partialStudents, false)
               );
               break;
             } catch (err) {
@@ -2551,6 +3813,7 @@
             }
           }
 
+          const parsed = result && result.parsed;
           if (!parsed || !Array.isArray(parsed.students) || parsed.students.length === 0) {
             if (attemptErrors.length > 1) {
               throw new Error(attemptErrors.join(" | "));
@@ -2558,9 +3821,12 @@
             throw lastError || new Error("AI không tách được bài làm học sinh nào.");
           }
 
-          const baseIndex = state.students.length;
+          state.students.length = baseIndex;
           const newlyGraded = parsed.students.map((st, i) =>
-            normalizeStudentResult(st, baseIndex + i + 1)
+            normalizeStudentResult(st, baseIndex + i + 1, {
+              id: `ai-batch-${streamBatchSeed}-${i}`,
+              status: "graded"
+            })
           );
           const newNames = newlyGraded.map((s) => s.name);
 
@@ -2580,13 +3846,8 @@
             entry.statusSpan.classList.add("is-done");
           });
 
-          if (state.students.length === 0) {
-            state.students = newlyGraded;
-            state.activeStudentIndex = 0;
-          } else {
-            state.activeStudentIndex = state.students.length;
-            state.students = state.students.concat(newlyGraded);
-          }
+          state.activeStudentIndex = baseIndex;
+          state.students = state.students.concat(newlyGraded);
 
           const activeStu = getActiveStudent();
           state.activeGroup = null;
@@ -2595,10 +3856,17 @@
           renderModeHeader();
           renderActiveStudent();
           showFeedback(
-            `Đã chấm ${newlyGraded.length} bài (${newNames.join(", ")}) bằng ${usedModel} trong ${elapsedSec}s.`,
+            `Đã chấm ${newlyGraded.length} bài (${newNames.join(", ")}) bằng ${usedModel} trong ${elapsedSec}s${formatUsageSummary(result.usage)}.`,
             false
           );
         } catch (err) {
+          if (streamedTabCount > 0) {
+            state.students.length = baseIndex;
+            if (state.activeStudentIndex >= state.students.length) {
+              state.activeStudentIndex = Math.max(0, state.students.length - 1);
+            }
+            renderActiveStudent();
+          }
           state.promptUploads.forEach((entry) => {
             setItemStatus(entry, "Đã thêm · chờ đọc đề", [], false);
           });
@@ -2620,6 +3888,9 @@
           gradeBtn.disabled = false;
           formResetBtn.textContent = "Reset lớp";
           renderModeHeader();
+          if (state.docPendingQueue.length > 0 && !state.docProcessingQueue) {
+            processDocQueue(false);
+          }
         }
       }
 
