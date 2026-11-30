@@ -914,6 +914,7 @@
         selectedErrorId: null,
         highlightRewrite: true,
         isGrading: false,
+        sessionEpoch: 0,
         promptUploads: [],
         workUploads: [],
         textStudents: [],
@@ -921,6 +922,7 @@
         docAutoWatch: false,
         docWatchTimer: null,
         docSyncing: false,
+        docSyncAbortController: null,
         docProcessingQueue: false,
         docAbortController: null,
         docRows: [],
@@ -1635,8 +1637,13 @@
         }
       }
 
-      function clearDocSessionState() {
+      function clearDocSessionState(clearUrl = true) {
         stopDocAutoWatch();
+        if (clearUrl) {
+          docUrlInput.value = "";
+          state.docUrl = "";
+          storageSet(STORAGE_KEY_DOC_URL, "");
+        }
         state.docRows = [];
         state.docGradedMap.clear();
         state.docErrorMap.clear();
@@ -1651,22 +1658,44 @@
         docStudentListEl.classList.add("is-hidden");
       }
 
-      function resetClassSession() {
-        if (state.isGrading || state.docProcessingQueue) {
-          state.docPendingQueue = [];
-          stopDocAutoWatch();
-          if (state.abortController) {
-            state.abortController.abort(new Error("USER_CANCELLED"));
-          }
-          if (state.docAbortController) {
-            state.docAbortController.abort(new Error("USER_CANCELLED"));
-          }
-          return;
+      function cancelActiveGrading() {
+        state.docPendingQueue = [];
+        stopDocAutoWatch();
+        if (state.abortController) {
+          state.abortController.abort();
+          state.abortController = null;
         }
+        if (state.docAbortController) {
+          state.docAbortController.abort();
+          state.docAbortController = null;
+        }
+        if (state.docSyncAbortController) {
+          state.docSyncAbortController.abort();
+          state.docSyncAbortController = null;
+        }
+        state.isGrading = false;
+        state.docProcessingQueue = false;
+        state.docSyncing = false;
+        gradeBtn.disabled = false;
+        docSyncBtn.disabled = false;
+        docSyncBtn.textContent = "Quét Doc";
+        formResetBtn.textContent = "Reset lớp";
+        state.students = state.students.filter((s) => s.status !== "streaming");
+        if (state.activeStudentIndex >= state.students.length) {
+          state.activeStudentIndex = Math.max(0, state.students.length - 1);
+        }
+        renderModeHeader();
+        renderActiveStudent();
+        renderDocStudentList();
+      }
+
+      function performFullClassReset() {
+        state.sessionEpoch += 1;
+        cancelActiveGrading();
         clearUploadedFiles();
         clearTextStudents();
         clearPromptText();
-        clearDocSessionState();
+        clearDocSessionState(true);
         studentNameInput.value = "";
         extraNotesInput.value = "";
         state.students = [];
@@ -1675,11 +1704,19 @@
         state.selectedErrorId = null;
         renderModeHeader();
         renderActiveStudent();
-        showFeedback("Đã xóa dữ liệu lớp cũ. Bạn có thể nhập đề và bài làm cho lớp mới.", false);
+        showFeedback("Đã xóa toàn bộ đề bài và bài làm lớp cũ. Bạn có thể bắt đầu lớp mới.", false);
       }
 
-      formResetBtn.addEventListener("click", resetClassSession);
-      resetClassBtn.addEventListener("click", resetClassSession);
+      formResetBtn.addEventListener("click", () => {
+        if (state.isGrading || state.docProcessingQueue) {
+          cancelActiveGrading();
+          setDocStatus("Đã dừng hàng đợi chấm Google Doc.", false);
+          showFeedback("Đã dừng lượt chấm hiện tại. Bấm \"Reset lớp\" nếu muốn xóa toàn bộ danh sách bài làm.", false);
+          return;
+        }
+        performFullClassReset();
+      });
+      resetClassBtn.addEventListener("click", performFullClassReset);
 
       /* -----------------------------
        * AI Settings Persistence
@@ -2477,9 +2514,13 @@
         };
       }
 
-      function handleFetchAbortError(err, modelId, timeoutMs, isTimedOut) {
-        if (err && err.name === "AbortError") {
-          if (isTimedOut) {
+      function handleFetchAbortError(err, modelId, timeoutMs, isTimedOut, parentSignal = null) {
+        const parentAborted = Boolean(parentSignal && parentSignal.aborted);
+        const isAbortLike =
+          parentAborted ||
+          (err && (err.name === "AbortError" || err.message === "USER_CANCELLED"));
+        if (isAbortLike) {
+          if (isTimedOut && !parentAborted) {
             const timeoutErr = new Error(`Model ${modelId} phản hồi quá lâu (hết ${Math.round(timeoutMs / 1000)}s).`);
             timeoutErr.status = 408;
             throw timeoutErr;
@@ -2512,7 +2553,7 @@
           }
           return data;
         } catch (err) {
-          handleFetchAbortError(err, modelId, timeoutMs, ctrl.isTimedOut());
+          handleFetchAbortError(err, modelId, timeoutMs, ctrl.isTimedOut(), parentSignal);
         } finally {
           ctrl.cleanup();
         }
@@ -2832,7 +2873,7 @@
 
           return { rawText: accumulatedText, finishReason, usage };
         } catch (err) {
-          handleFetchAbortError(err, modelId, timeoutMs, ctrl.isTimedOut());
+          handleFetchAbortError(err, modelId, timeoutMs, ctrl.isTimedOut(), parentSignal);
         } finally {
           ctrl.cleanup();
         }
@@ -3511,6 +3552,8 @@
           throw new Error("Chưa nhập Gemini API Key để tự động chấm bài.");
         }
 
+        const epoch = state.sessionEpoch;
+        const signal = state.docAbortController ? state.docAbortController.signal : null;
         const existingTabIdx = state.students.findIndex((s) => s.docRowKey === row.rowKey);
         const prevTabSnapshot = existingTabIdx !== -1 ? state.students[existingTabIdx] : null;
         const tabId = prevTabSnapshot ? prevTabSnapshot.id : `doc-student-${Date.now()}-${row.rowKey}`;
@@ -3533,22 +3576,29 @@
             }
           ];
           const parts = await buildGradingParts(docTextEntry, []);
+          if (epoch !== state.sessionEpoch) {
+            const cancelErr = new Error("Đã reset lớp.");
+            cancelErr.isUserCancel = true;
+            throw cancelErr;
+          }
           const hasImages = parts.some((p) => p && p.inlineData);
-          const candidates = await resolveModelCandidates(apiKey, state.docAbortController.signal);
+          const candidates = await resolveModelCandidates(apiKey, signal);
           const perModelTimeout = candidates.length === 1 ? (hasImages ? 90000 : 60000) : (hasImages ? 65000 : 35000);
 
           const { result, usedModel } = await runStreamingWithFallback({
             apiKey,
             candidates,
             parts,
-            signal: state.docAbortController.signal,
+            signal,
             timeoutMs: perModelTimeout,
             onAttemptStart: (modelId) => {
+              if (epoch !== state.sessionEpoch) return;
               const msg = `Đang streaming chấm bài của ${row.name} bằng ${modelId}...`;
               setDocStatus(msg, false);
               showFeedback(msg, false);
             },
             onPartialStudents: (partialStudents) => {
+              if (epoch !== state.sessionEpoch) return;
               const rawPartial = partialStudents[0];
               if (!rawPartial) return;
               if (!rawPartial.name) rawPartial.name = row.name;
@@ -3563,6 +3613,12 @@
               upsertStreamingStudentTab(row.rowKey, partialNorm, isViewingThis);
             }
           });
+
+          if (epoch !== state.sessionEpoch) {
+            const cancelErr = new Error("Đã reset lớp.");
+            cancelErr.isUserCancel = true;
+            throw cancelErr;
+          }
 
           if (!result || !result.parsed || !Array.isArray(result.parsed.students) || result.parsed.students.length === 0) {
             throw new Error("Không nhận được kết quả chấm.");
@@ -3597,20 +3653,23 @@
 
           return { usedModel, usage: result.usage };
         } catch (err) {
-          // Khôi phục tab cũ hoặc gỡ tab placeholder bị lỗi để không bị kẹt ở trạng thái "Đang chấm..."
-          const curIdx = state.students.findIndex((s) => s.id === tabId);
-          if (curIdx !== -1) {
-            if (prevTabSnapshot) {
-              state.students[curIdx] = prevTabSnapshot;
-            } else {
-              state.students.splice(curIdx, 1);
+          if (epoch === state.sessionEpoch) {
+            // Khôi phục tab cũ hoặc gỡ tab placeholder bị lỗi để không bị kẹt ở trạng thái "Đang chấm..."
+            const curIdx = state.students.findIndex((s) => s.id === tabId);
+            if (curIdx !== -1) {
+              if (prevTabSnapshot) {
+                state.students[curIdx] = prevTabSnapshot;
+              } else {
+                state.students.splice(curIdx, 1);
+              }
             }
+            if (state.activeStudentIndex >= state.students.length) {
+              state.activeStudentIndex = Math.max(0, state.students.length - 1);
+            }
+            renderModeHeader();
+            renderActiveStudent();
+            renderDocStudentList();
           }
-          if (state.activeStudentIndex >= state.students.length) {
-            state.activeStudentIndex = Math.max(0, state.students.length - 1);
-          }
-          renderModeHeader();
-          renderActiveStudent();
           throw err;
         }
       }
@@ -3626,6 +3685,7 @@
           return;
         }
 
+        const epoch = state.sessionEpoch;
         state.docProcessingQueue = true;
         state.docAbortController = new AbortController();
         formResetBtn.textContent = "Hủy";
@@ -3633,7 +3693,7 @@
         const retry429Map = new Map();
 
         try {
-          while (state.docPendingQueue.length > 0) {
+          while (state.docPendingQueue.length > 0 && epoch === state.sessionEpoch) {
             const nextKey = state.docPendingQueue.shift();
             const row = state.docRows.find((r) => r.rowKey === nextKey);
             if (!row || !row.essay) continue;
@@ -3647,6 +3707,7 @@
 
             try {
               const { usedModel, usage } = await gradeSingleDocRowStreaming(row, activateNext);
+              if (epoch !== state.sessionEpoch) break;
               activateNext = false;
               retry429Map.delete(row.rowKey);
               const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
@@ -3661,10 +3722,11 @@
               );
               renderDocStudentList();
 
-              if (state.docPendingQueue.length > 0) {
+              if (state.docPendingQueue.length > 0 && state.docAbortController) {
                 await sleepAbortable(2200, state.docAbortController.signal);
               }
             } catch (err) {
+              if (epoch !== state.sessionEpoch) break;
               if (err.isUserCancel) {
                 throw err;
               }
@@ -3679,7 +3741,9 @@
                   setDocStatus(waitMsg, true);
                   showFeedback(waitMsg, true);
                   renderDocStudentList();
-                  await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
+                  if (state.docAbortController) {
+                    await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
+                  }
                   continue;
                 }
                 const quotaMsg = `API Key đã chạm giới hạn miễn phí (429) khi chấm ${row.name}. Hãy đợi 1–2 phút rồi bấm "Thử lại".`;
@@ -3699,16 +3763,18 @@
             }
           }
         } catch (err) {
-          if (err.isUserCancel) {
+          if (epoch === state.sessionEpoch && err.isUserCancel) {
             setDocStatus("Đã dừng hàng đợi chấm Google Doc.", false);
           }
         } finally {
-          state.docProcessingQueue = false;
-          state.docAbortController = null;
-          if (!state.isGrading) {
-            formResetBtn.textContent = "Reset lớp";
+          if (epoch === state.sessionEpoch) {
+            state.docProcessingQueue = false;
+            state.docAbortController = null;
+            if (!state.isGrading) {
+              formResetBtn.textContent = "Reset lớp";
+            }
+            renderDocStudentList();
           }
-          renderDocStudentList();
         }
       }
 
@@ -3726,15 +3792,19 @@
         }
 
         if (state.docSyncing) return false;
+        const epoch = state.sessionEpoch;
         state.docSyncing = true;
+        state.docSyncAbortController = new AbortController();
         docSyncBtn.disabled = true;
         if (!silent) docSyncBtn.textContent = "Đang quét...";
 
         try {
           const apiBase = window.location.protocol === "file:" ? "https://cham-writing-ai.vercel.app" : "";
           const res = await fetch(`${apiBase}/api/fetch-doc?url=${encodeURIComponent(rawUrl)}`, {
-            cache: "no-store"
+            cache: "no-store",
+            signal: state.docSyncAbortController.signal
           });
+          if (epoch !== state.sessionEpoch) return false;
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = data.error || `Không đọc được Doc (HTTP ${res.status}).`;
@@ -3744,6 +3814,7 @@
             throw new Error(msg);
           }
 
+          if (epoch !== state.sessionEpoch) return false;
           const { rows, validTableFound } = parseGoogleDocTableHtml(data.html);
           state.docRows = rows;
 
@@ -3785,14 +3856,20 @@
           }
           return true;
         } catch (err) {
+          if (epoch !== state.sessionEpoch || (err && err.name === "AbortError")) {
+            return false;
+          }
           docSyncBadgeEl.textContent = "Lỗi kết nối";
           docSyncBadgeEl.classList.remove("is-ready");
           setDocStatus(err.message || "Không kết nối được Google Doc.", true);
           return false;
         } finally {
-          state.docSyncing = false;
-          docSyncBtn.disabled = false;
-          docSyncBtn.textContent = "Quét Doc";
+          if (epoch === state.sessionEpoch) {
+            state.docSyncing = false;
+            state.docSyncAbortController = null;
+            docSyncBtn.disabled = false;
+            docSyncBtn.textContent = "Quét Doc";
+          }
         }
       }
 
@@ -3868,6 +3945,7 @@
           return;
         }
 
+        const epoch = state.sessionEpoch;
         state.isGrading = true;
         state.abortController = new AbortController();
         gradeBtn.disabled = true;
@@ -3875,6 +3953,7 @@
         let elapsedSec = 0;
         let currentStageMsg = "Đang chuẩn bị ảnh và kết nối Gemini...";
         const updateTimerUI = () => {
+          if (epoch !== state.sessionEpoch) return;
           gradeBtn.textContent = `Đang chấm... (${elapsedSec}s)`;
           showFeedback(`${currentStageMsg} (${elapsedSec}s)`, false);
         };
@@ -3890,6 +3969,7 @@
 
         try {
           const parts = await buildGradingParts(pendingTextEntries, pendingUploads);
+          if (epoch !== state.sessionEpoch) return;
 
           pendingTextEntries.forEach((entry) => {
             entry.statusSpan.textContent = "Đang chấm...";
@@ -3898,9 +3978,11 @@
 
           const hasImages = parts.some((p) => p && p.inlineData);
           const candidates = await resolveModelCandidates(apiKey, state.abortController.signal);
+          if (epoch !== state.sessionEpoch) return;
           const perModelTimeout = candidates.length === 1 ? (hasImages ? 90000 : 60000) : (hasImages ? 65000 : 35000);
 
           const applyStreamedBatch = (rawStudents, isFinal) => {
+            if (epoch !== state.sessionEpoch) return;
             rawStudents.forEach((st, i) => {
               const tabId = `ai-batch-${streamBatchSeed}-${i}`;
               const norm = normalizeStudentResult(st, baseIndex + i + 1, {
@@ -3940,6 +4022,8 @@
             },
             onPartialStudents: (partialStudents) => applyStreamedBatch(partialStudents, false)
           });
+
+          if (epoch !== state.sessionEpoch) return;
 
           const parsed = result && result.parsed;
           if (!parsed || !Array.isArray(parsed.students) || parsed.students.length === 0) {
@@ -3985,6 +4069,7 @@
             false
           );
         } catch (err) {
+          if (epoch !== state.sessionEpoch) return;
           if (streamedTabCount > 0) {
             state.students.length = baseIndex;
             if (state.activeStudentIndex >= state.students.length) {
@@ -4008,13 +4093,15 @@
           );
         } finally {
           clearInterval(elapsedTimer);
-          state.isGrading = false;
-          state.abortController = null;
-          gradeBtn.disabled = false;
-          formResetBtn.textContent = "Reset lớp";
-          renderModeHeader();
-          if (state.docPendingQueue.length > 0 && !state.docProcessingQueue) {
-            processDocQueue(false);
+          if (epoch === state.sessionEpoch) {
+            state.isGrading = false;
+            state.abortController = null;
+            gradeBtn.disabled = false;
+            formResetBtn.textContent = "Reset lớp";
+            renderModeHeader();
+            if (state.docPendingQueue.length > 0 && !state.docProcessingQueue) {
+              processDocQueue(false);
+            }
           }
         }
       }
