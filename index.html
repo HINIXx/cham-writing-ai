@@ -305,6 +305,7 @@
     .doc-badge.is-queued { color: var(--err-logic); background: var(--err-logic-bg); border-color: var(--err-logic); }
     .doc-badge.is-grading { color: var(--err-vocab); background: var(--err-vocab-bg); border-color: var(--err-vocab); }
     .doc-badge.is-done { color: var(--accent-text); background: var(--accent-tint); border-color: var(--accent); }
+    .doc-badge.is-error { color: var(--err-grammar); background: var(--err-grammar-bg); border-color: var(--err-grammar); }
     .doc-mini-btn {
       border: 1px solid var(--border-strong); background: var(--surface-subtle); color: var(--text);
       border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
@@ -671,8 +672,8 @@
             <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4 Hydro · Nhanh, nhiều token)</option>
             <option value="gemini-3.8-flash">gemini-3.8-flash</option>
             <option value="gemini-3.8-flash-lite">gemini-3.8-flash-lite</option>
-            <option value="gemini-3.7-flash">gemini-3.7-flash</option>
-            <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+            <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
             <option value="custom">Nhập tên model khác...</option>
           </select>
           <input id="custom-model-input" class="text-input is-hidden" type="text" placeholder="VD: gemini-4-hydrogen" aria-label="Tên model Gemini tùy chỉnh" />
@@ -924,6 +925,7 @@
         docAbortController: null,
         docRows: [],
         docGradedMap: new Map(),
+        docErrorMap: new Map(),
         docPendingQueue: [],
         docQueuePausedReason: ""
       };
@@ -1637,6 +1639,7 @@
         stopDocAutoWatch();
         state.docRows = [];
         state.docGradedMap.clear();
+        state.docErrorMap.clear();
         state.docPendingQueue = [];
         state.docQueuePausedReason = "";
         docSyncBadgeEl.textContent = "Chưa kết nối";
@@ -1698,6 +1701,7 @@
 
       const MODELS_CACHE_TTL_MS = 5 * 60 * 1000;
       let cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
+      const brokenModelIds = new Set();
 
       apiKeyInput.value = storageGet(STORAGE_KEY_API);
       docUrlInput.value = storageGet(STORAGE_KEY_DOC_URL);
@@ -1705,6 +1709,9 @@
       const savedModel = storageGet(STORAGE_KEY_MODEL, "gemini-4-hydrogen");
       if (Array.from(modelSelect.options).some((opt) => opt.value === savedModel)) {
         modelSelect.value = savedModel;
+      } else {
+        modelSelect.value = "gemini-4-hydrogen";
+        storageSet(STORAGE_KEY_MODEL, "gemini-4-hydrogen");
       }
       customModelInput.value = storageGet(STORAGE_KEY_CUSTOM_MODEL);
       updateKeyStatus();
@@ -1713,6 +1720,7 @@
       apiKeyInput.addEventListener("input", () => {
         storageSet(STORAGE_KEY_API, apiKeyInput.value.trim());
         cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
+        brokenModelIds.clear();
         updateKeyStatus();
       });
 
@@ -2238,6 +2246,7 @@
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 15000);
         try {
+          brokenModelIds.clear();
           const models = await fetchAvailableModels(apiKey, ctrl.signal, true);
           populateModelDropdown(models);
           aiKeyStatusEl.textContent = models.length ? `OK (${models.length} model)` : "Key hợp lệ";
@@ -2271,25 +2280,27 @@
         const fallback = [
           "gemini-4-hydrogen",
           "gemini-3.8-flash",
-          "gemini-3.8-flash-lite",
-          "gemini-3.7-flash",
-          "gemini-3.6-flash"
+          "gemini-2.5-flash"
         ];
         const preferred = selected !== "auto" ? [selected] : [];
+        const filterHealthy = (list) => {
+          const clean = Array.from(new Set(list)).filter((id) => id && !brokenModelIds.has(id));
+          return clean.length > 0 ? clean.slice(0, 3) : Array.from(new Set(list)).slice(0, 3);
+        };
 
         try {
           const models = await fetchAvailableModels(apiKey, signal);
-          if (models.length === 0) return Array.from(new Set([...preferred, ...fallback])).slice(0, 5);
+          if (models.length === 0) return filterHealthy([...preferred, ...fallback]);
           populateModelDropdown(models);
           if (selected !== "auto") {
-            return Array.from(new Set([...preferred, ...models.slice(0, 4)])).slice(0, 5);
+            return filterHealthy([...preferred, ...models.slice(0, 3)]);
           }
-          return Array.from(new Set([...models.slice(0, 5), ...fallback])).slice(0, 5);
+          return filterHealthy(models.slice(0, 4));
         } catch (err) {
           if (err.status === 400 || err.status === 401 || err.status === 403) {
             throw err;
           }
-          return Array.from(new Set([...preferred, ...fallback])).slice(0, 5);
+          return filterHealthy([...preferred, ...fallback]);
         }
       }
 
@@ -2827,13 +2838,16 @@
         }
       }
 
-      async function streamGeminiWithModel(apiKey, modelId, parts, parentSignal, timeoutMs = 75000, onPartialStudents = null) {
+      async function streamGeminiWithModel(apiKey, modelId, parts, parentSignal, timeoutMs = 45000, onPartialStudents = null) {
+        const hasImages = parts.some((p) => p && p.inlineData);
         const generationConfig = {
           temperature: 0.2,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
-          responseMimeType: "application/json",
-          mediaResolution: "MEDIA_RESOLUTION_MEDIUM"
+          responseMimeType: "application/json"
         };
+        if (hasImages) {
+          generationConfig.mediaResolution = "MEDIA_RESOLUTION_MEDIUM";
+        }
         const thinkingConfig = getThinkingConfig(modelId);
         if (thinkingConfig) {
           generationConfig.thinkingConfig = thinkingConfig;
@@ -2891,8 +2905,80 @@
           }
         }
 
+        if (!streamRes.rawText) {
+          const fallbackData = await fetchGenerateContent(apiKey, modelId, bodyFast, parentSignal, timeoutMs);
+          const candidate = fallbackData && fallbackData.candidates && fallbackData.candidates[0];
+          streamRes = {
+            rawText:
+              candidate && candidate.content && Array.isArray(candidate.content.parts)
+                ? candidate.content.parts.filter((p) => !p.thought).map((p) => p.text || "").join("")
+                : "",
+            finishReason: candidate ? candidate.finishReason : streamRes.finishReason,
+            usage: (fallbackData && fallbackData.usageMetadata) || streamRes.usage
+          };
+        }
+
         const parsed = parseGeminiJsonPayload(streamRes.rawText, streamRes.finishReason, modelId);
         return { parsed, usage: streamRes.usage };
+      }
+
+      async function runStreamingWithFallback({
+        apiKey,
+        candidates,
+        parts,
+        signal,
+        timeoutMs,
+        onAttemptStart,
+        onPartialStudents
+      }) {
+        let result = null;
+        let usedModel = candidates[0];
+        let lastError = null;
+        let saw429 = false;
+        const attemptErrors = [];
+
+        for (let i = 0; i < candidates.length; i += 1) {
+          const modelId = candidates[i];
+          usedModel = modelId;
+          if (typeof onAttemptStart === "function") {
+            onAttemptStart(modelId, i, candidates.length);
+          }
+          try {
+            result = await streamGeminiWithModel(
+              apiKey,
+              modelId,
+              parts,
+              signal,
+              timeoutMs,
+              onPartialStudents
+            );
+            return { result, usedModel };
+          } catch (err) {
+            lastError = err;
+            attemptErrors.push(`${modelId}: ${err.message}`);
+            if (err.isUserCancel || err.status === 401 || err.status === 403) {
+              throw err;
+            }
+            if (err.status === 404) {
+              brokenModelIds.add(modelId);
+            }
+            if (err.status === 429) {
+              saw429 = true;
+            }
+            if (candidates.length === 1) {
+              throw err;
+            }
+          }
+        }
+
+        const summary = attemptErrors.join(" | ") || (lastError && lastError.message) || "Không nhận được kết quả chấm.";
+        const outErr = new Error(summary);
+        if (saw429) {
+          outErr.status = 429;
+        } else if (lastError && lastError.status) {
+          outErr.status = lastError.status;
+        }
+        throw outErr;
       }
 
       async function buildGradingParts(pendingTextEntries, pendingUploads) {
@@ -3284,6 +3370,7 @@
 
           const badge = document.createElement("span");
           const prev = state.docGradedMap.get(row.rowKey);
+          const rowErr = state.docErrorMap.get(row.rowKey);
           const isQueued = state.docPendingQueue.includes(row.rowKey);
           const activeTabIdx = state.students.findIndex((s) => s.docRowKey === row.rowKey);
           const activeTab = activeTabIdx !== -1 ? state.students[activeTabIdx] : null;
@@ -3294,6 +3381,9 @@
           } else if (isQueued) {
             badge.className = "doc-badge is-queued";
             badge.textContent = "Chờ hàng đợi";
+          } else if (rowErr) {
+            badge.className = "doc-badge is-error";
+            badge.textContent = "Lỗi · thử lại";
           } else if (prev && prev.hash === row.hash) {
             badge.className = "doc-badge is-done";
             badge.textContent = "Đã chấm";
@@ -3309,7 +3399,12 @@
 
           const preview = document.createElement("div");
           preview.className = "doc-student-preview";
-          preview.textContent = row.essay.replace(/\s+/g, " ").slice(0, 80);
+          if (rowErr) {
+            preview.textContent = rowErr;
+            preview.title = rowErr;
+          } else {
+            preview.textContent = row.essay.replace(/\s+/g, " ").slice(0, 80);
+          }
 
           main.append(head, preview);
 
@@ -3338,7 +3433,7 @@
             const gradeRowBtn = document.createElement("button");
             gradeRowBtn.type = "button";
             gradeRowBtn.className = "doc-mini-btn";
-            gradeRowBtn.textContent = prev && prev.hash === row.hash ? "Chấm lại" : "Chấm ngay";
+            gradeRowBtn.textContent = rowErr ? "Thử lại" : (prev && prev.hash === row.hash ? "Chấm lại" : "Chấm ngay");
             gradeRowBtn.addEventListener("click", () => {
               enqueueDocRow(row.rowKey, true);
               processDocQueue(true);
@@ -3352,6 +3447,7 @@
       }
 
       function enqueueDocRow(rowKey, forceRegrade = false) {
+        state.docErrorMap.delete(rowKey);
         if (forceRegrade) {
           state.docGradedMap.delete(rowKey);
         }
@@ -3416,7 +3512,8 @@
         }
 
         const existingTabIdx = state.students.findIndex((s) => s.docRowKey === row.rowKey);
-        const tabId = existingTabIdx !== -1 ? state.students[existingTabIdx].id : `doc-student-${Date.now()}-${row.rowKey}`;
+        const prevTabSnapshot = existingTabIdx !== -1 ? state.students[existingTabIdx] : null;
+        const tabId = prevTabSnapshot ? prevTabSnapshot.id : `doc-student-${Date.now()}-${row.rowKey}`;
         const seedNum = existingTabIdx !== -1 ? existingTabIdx + 1 : state.students.length + 1;
 
         const initialPlaceholder = normalizeStudentResult(
@@ -3428,90 +3525,94 @@
         upsertStreamingStudentTab(row.rowKey, initialPlaceholder, shouldAutoActivate);
         renderDocStudentList();
 
-        const docTextEntry = [
-          {
-            nameInput: { value: row.name },
-            textInput: { value: row.essay }
-          }
-        ];
-        const parts = await buildGradingParts(docTextEntry, []);
-        const candidates = await resolveModelCandidates(apiKey, state.docAbortController.signal);
-        const perModelTimeout = candidates.length === 1 ? 90000 : 75000;
-
-        let result = null;
-        let usedModel = candidates[0];
-        let lastError = null;
-        const attemptErrors = [];
-
-        for (const modelId of candidates) {
-          usedModel = modelId;
-          setDocStatus(`Đang streaming chấm bài của ${row.name} bằng ${modelId}...`, false);
-          try {
-            result = await streamGeminiWithModel(
-              apiKey,
-              modelId,
-              parts,
-              state.docAbortController.signal,
-              perModelTimeout,
-              (partialStudents) => {
-                const rawPartial = partialStudents[0];
-                if (!rawPartial) return;
-                if (!rawPartial.name) rawPartial.name = row.name;
-                const partialNorm = normalizeStudentResult(rawPartial, seedNum, {
-                  id: tabId,
-                  docRowKey: row.rowKey,
-                  status: "streaming"
-                });
-                const isViewingThis =
-                  state.students[state.activeStudentIndex] &&
-                  state.students[state.activeStudentIndex].id === tabId;
-                upsertStreamingStudentTab(row.rowKey, partialNorm, isViewingThis);
-              }
-            );
-            break;
-          } catch (err) {
-            lastError = err;
-            attemptErrors.push(`${modelId}: ${err.message}`);
-            if (err.isUserCancel || err.status === 401 || err.status === 403) {
-              throw err;
+        try {
+          const docTextEntry = [
+            {
+              nameInput: { value: row.name },
+              textInput: { value: row.essay }
             }
-            if (candidates.length === 1) {
-              throw err;
+          ];
+          const parts = await buildGradingParts(docTextEntry, []);
+          const hasImages = parts.some((p) => p && p.inlineData);
+          const candidates = await resolveModelCandidates(apiKey, state.docAbortController.signal);
+          const perModelTimeout = candidates.length === 1 ? (hasImages ? 90000 : 60000) : (hasImages ? 65000 : 35000);
+
+          const { result, usedModel } = await runStreamingWithFallback({
+            apiKey,
+            candidates,
+            parts,
+            signal: state.docAbortController.signal,
+            timeoutMs: perModelTimeout,
+            onAttemptStart: (modelId) => {
+              const msg = `Đang streaming chấm bài của ${row.name} bằng ${modelId}...`;
+              setDocStatus(msg, false);
+              showFeedback(msg, false);
+            },
+            onPartialStudents: (partialStudents) => {
+              const rawPartial = partialStudents[0];
+              if (!rawPartial) return;
+              if (!rawPartial.name) rawPartial.name = row.name;
+              const partialNorm = normalizeStudentResult(rawPartial, seedNum, {
+                id: tabId,
+                docRowKey: row.rowKey,
+                status: "streaming"
+              });
+              const isViewingThis =
+                state.students[state.activeStudentIndex] &&
+                state.students[state.activeStudentIndex].id === tabId;
+              upsertStreamingStudentTab(row.rowKey, partialNorm, isViewingThis);
+            }
+          });
+
+          if (!result || !result.parsed || !Array.isArray(result.parsed.students) || result.parsed.students.length === 0) {
+            throw new Error("Không nhận được kết quả chấm.");
+          }
+
+          const finalRaw = result.parsed.students[0];
+          if (!finalRaw.name) finalRaw.name = row.name;
+          const finalNorm = normalizeStudentResult(finalRaw, seedNum, {
+            id: tabId,
+            docRowKey: row.rowKey,
+            status: "graded"
+          });
+          const isViewingThis =
+            state.students[state.activeStudentIndex] &&
+            state.students[state.activeStudentIndex].id === tabId;
+          upsertStreamingStudentTab(row.rowKey, finalNorm, isViewingThis || shouldAutoActivate);
+          if (isViewingThis || shouldAutoActivate) {
+            state.selectedErrorId = finalNorm.errors.length ? finalNorm.errors[0].id : null;
+            renderActiveStudent();
+          }
+
+          state.promptUploads.forEach((entry) => {
+            entry.graded = true;
+            setItemStatus(entry, "Đã đọc đề bài", [], true);
+          });
+
+          state.docErrorMap.delete(row.rowKey);
+          state.docGradedMap.set(row.rowKey, {
+            hash: row.hash,
+            studentId: tabId
+          });
+
+          return { usedModel, usage: result.usage };
+        } catch (err) {
+          // Khôi phục tab cũ hoặc gỡ tab placeholder bị lỗi để không bị kẹt ở trạng thái "Đang chấm..."
+          const curIdx = state.students.findIndex((s) => s.id === tabId);
+          if (curIdx !== -1) {
+            if (prevTabSnapshot) {
+              state.students[curIdx] = prevTabSnapshot;
+            } else {
+              state.students.splice(curIdx, 1);
             }
           }
-        }
-
-        if (!result || !result.parsed || !Array.isArray(result.parsed.students) || result.parsed.students.length === 0) {
-          throw lastError || new Error(attemptErrors.join(" | ") || "Không nhận được kết quả chấm.");
-        }
-
-        const finalRaw = result.parsed.students[0];
-        if (!finalRaw.name) finalRaw.name = row.name;
-        const finalNorm = normalizeStudentResult(finalRaw, seedNum, {
-          id: tabId,
-          docRowKey: row.rowKey,
-          status: "graded"
-        });
-        const isViewingThis =
-          state.students[state.activeStudentIndex] &&
-          state.students[state.activeStudentIndex].id === tabId;
-        upsertStreamingStudentTab(row.rowKey, finalNorm, isViewingThis || shouldAutoActivate);
-        if (isViewingThis || shouldAutoActivate) {
-          state.selectedErrorId = finalNorm.errors.length ? finalNorm.errors[0].id : null;
+          if (state.activeStudentIndex >= state.students.length) {
+            state.activeStudentIndex = Math.max(0, state.students.length - 1);
+          }
+          renderModeHeader();
           renderActiveStudent();
+          throw err;
         }
-
-        state.promptUploads.forEach((entry) => {
-          entry.graded = true;
-          setItemStatus(entry, "Đã đọc đề bài", [], true);
-        });
-
-        state.docGradedMap.set(row.rowKey, {
-          hash: row.hash,
-          studentId: tabId
-        });
-
-        return { usedModel, usage: result.usage };
       }
 
       async function processDocQueue(activateFirst = false) {
@@ -3529,6 +3630,7 @@
         state.docAbortController = new AbortController();
         formResetBtn.textContent = "Hủy";
         let activateNext = activateFirst;
+        const retry429Map = new Map();
 
         try {
           while (state.docPendingQueue.length > 0) {
@@ -3539,12 +3641,14 @@
             const prev = state.docGradedMap.get(row.rowKey);
             if (prev && prev.hash === row.hash) continue;
 
+            state.docErrorMap.delete(row.rowKey);
             const startedAt = Date.now();
             renderDocStudentList();
 
             try {
               const { usedModel, usage } = await gradeSingleDocRowStreaming(row, activateNext);
               activateNext = false;
+              retry429Map.delete(row.rowKey);
               const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
               const tokInfo = formatUsageSummary(usage);
               showFeedback(
@@ -3558,21 +3662,33 @@
               renderDocStudentList();
 
               if (state.docPendingQueue.length > 0) {
-                await sleepAbortable(1200, state.docAbortController.signal);
+                await sleepAbortable(2200, state.docAbortController.signal);
               }
             } catch (err) {
               if (err.isUserCancel) {
                 throw err;
               }
               if (err.status === 429) {
-                state.docPendingQueue.unshift(nextKey);
-                const retryMatch = String(err.message || "").match(/retry[^\d]*(\d+(?:\.\d+)?)/i);
-                const waitSec = retryMatch ? Math.min(30, Math.max(5, Math.ceil(parseFloat(retryMatch[1])))) : 15;
-                setDocStatus(`Chạm giới hạn Free Tier (429), tự chờ ${waitSec}s rồi chấm tiếp ${row.name}...`, true);
-                renderDocStudentList();
-                await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
-                continue;
+                const count = (retry429Map.get(row.rowKey) || 0) + 1;
+                retry429Map.set(row.rowKey, count);
+                if (count <= 2) {
+                  state.docPendingQueue.unshift(nextKey);
+                  const retryMatch = String(err.message || "").match(/retry[^\d]*(\d+(?:\.\d+)?)/i);
+                  const waitSec = retryMatch ? Math.min(30, Math.max(8, Math.ceil(parseFloat(retryMatch[1])))) : 15;
+                  const waitMsg = `Model đang chạm giới hạn tốc độ (429), tự chờ ${waitSec}s rồi chấm tiếp ${row.name} (lần ${count}/2)...`;
+                  setDocStatus(waitMsg, true);
+                  showFeedback(waitMsg, true);
+                  renderDocStudentList();
+                  await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
+                  continue;
+                }
+                const quotaMsg = `API Key đã chạm giới hạn miễn phí (429) khi chấm ${row.name}. Hãy đợi 1–2 phút rồi bấm "Thử lại".`;
+                state.docErrorMap.set(row.rowKey, quotaMsg);
+                setDocStatus(quotaMsg, true);
+                showFeedback(quotaMsg, true);
+                break;
               }
+              state.docErrorMap.set(row.rowKey, err.message);
               setDocStatus(`Lỗi khi chấm ${row.name}: ${err.message}`, true);
               showFeedback(`Không thể chấm ${row.name}: ${err.message}`, true);
               if (err.status === 401 || err.status === 403) {
@@ -3780,12 +3896,9 @@
             entry.statusSpan.classList.remove("is-done");
           });
 
+          const hasImages = parts.some((p) => p && p.inlineData);
           const candidates = await resolveModelCandidates(apiKey, state.abortController.signal);
-          let result = null;
-          let usedModel = candidates[0];
-          let lastError = null;
-          const attemptErrors = [];
-          const perModelTimeout = candidates.length === 1 ? 90000 : 75000;
+          const perModelTimeout = candidates.length === 1 ? (hasImages ? 90000 : 60000) : (hasImages ? 65000 : 35000);
 
           const applyStreamedBatch = (rawStudents, isFinal) => {
             rawStudents.forEach((st, i) => {
@@ -3815,38 +3928,22 @@
             renderActiveStudent();
           };
 
-          for (const modelId of candidates) {
-            usedModel = modelId;
-            currentStageMsg = `Đang streaming chấm bài bằng ${modelId}`;
-            updateTimerUI();
-            try {
-              result = await streamGeminiWithModel(
-                apiKey,
-                modelId,
-                parts,
-                state.abortController.signal,
-                perModelTimeout,
-                (partialStudents) => applyStreamedBatch(partialStudents, false)
-              );
-              break;
-            } catch (err) {
-              lastError = err;
-              attemptErrors.push(`${modelId}: ${err.message}`);
-              if (err.isUserCancel || err.status === 401 || err.status === 403) {
-                throw err;
-              }
-              if (candidates.length === 1) {
-                throw err;
-              }
-            }
-          }
+          const { result, usedModel } = await runStreamingWithFallback({
+            apiKey,
+            candidates,
+            parts,
+            signal: state.abortController.signal,
+            timeoutMs: perModelTimeout,
+            onAttemptStart: (modelId) => {
+              currentStageMsg = `Đang streaming chấm bài bằng ${modelId}`;
+              updateTimerUI();
+            },
+            onPartialStudents: (partialStudents) => applyStreamedBatch(partialStudents, false)
+          });
 
           const parsed = result && result.parsed;
           if (!parsed || !Array.isArray(parsed.students) || parsed.students.length === 0) {
-            if (attemptErrors.length > 1) {
-              throw new Error(attemptErrors.join(" | "));
-            }
-            throw lastError || new Error("AI không tách được bài làm học sinh nào.");
+            throw new Error("AI không tách được bài làm học sinh nào.");
           }
 
           state.students.length = baseIndex;
