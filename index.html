@@ -1739,6 +1739,7 @@
       const MODELS_CACHE_TTL_MS = 5 * 60 * 1000;
       let cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
       const brokenModelIds = new Set();
+      const modelCooldownUntil = new Map();
 
       apiKeyInput.value = storageGet(STORAGE_KEY_API);
       docUrlInput.value = storageGet(STORAGE_KEY_DOC_URL);
@@ -1758,6 +1759,7 @@
         storageSet(STORAGE_KEY_API, apiKeyInput.value.trim());
         cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
         brokenModelIds.clear();
+        modelCooldownUntil.clear();
         updateKeyStatus();
       });
 
@@ -2284,6 +2286,7 @@
         const timer = setTimeout(() => ctrl.abort(), 15000);
         try {
           brokenModelIds.clear();
+          modelCooldownUntil.clear();
           const models = await fetchAvailableModels(apiKey, ctrl.signal, true);
           populateModelDropdown(models);
           aiKeyStatusEl.textContent = models.length ? `OK (${models.length} model)` : "Key hợp lệ";
@@ -2317,27 +2320,51 @@
         const fallback = [
           "gemini-4-hydrogen",
           "gemini-3.8-flash",
-          "gemini-2.5-flash"
+          "gemini-3.8-flash-lite",
+          "gemini-2.5-flash",
+          "gemini-2.5-flash-lite"
         ];
         const preferred = selected !== "auto" ? [selected] : [];
-        const filterHealthy = (list) => {
-          const clean = Array.from(new Set(list)).filter((id) => id && !brokenModelIds.has(id));
-          return clean.length > 0 ? clean.slice(0, 3) : Array.from(new Set(list)).slice(0, 3);
+
+        const buildDiverseCandidates = (preferredList, poolList) => {
+          const rawCombined = Array.from(new Set([...preferredList, ...poolList])).filter(Boolean);
+          const healthy = rawCombined.filter((id) => !brokenModelIds.has(id));
+          const unique = healthy.length > 0 ? healthy : rawCombined;
+
+          const picked = [];
+          const addUpTo = (items, limit) => {
+            let count = 0;
+            for (const id of items) {
+              if (picked.length >= 6 || count >= limit) break;
+              if (!picked.includes(id)) {
+                picked.push(id);
+                count += 1;
+              }
+            }
+          };
+
+          addUpTo(preferredList.filter((id) => unique.includes(id)), preferredList.length);
+          addUpTo(unique.filter((id) => !/-lite/i.test(id)), 2);
+          addUpTo(unique.filter((id) => /-lite/i.test(id)), 2);
+          addUpTo(unique.filter((id) => /gemini-2\.5/i.test(id)), 2);
+          addUpTo(unique, 6);
+
+          const now = Date.now();
+          const readyNow = picked.filter((id) => (modelCooldownUntil.get(id) || 0) <= now);
+          const coolingDown = picked.filter((id) => (modelCooldownUntil.get(id) || 0) > now);
+          return [...readyNow, ...coolingDown];
         };
 
         try {
           const models = await fetchAvailableModels(apiKey, signal);
-          if (models.length === 0) return filterHealthy([...preferred, ...fallback]);
+          if (models.length === 0) return buildDiverseCandidates(preferred, fallback);
           populateModelDropdown(models);
-          if (selected !== "auto") {
-            return filterHealthy([...preferred, ...models.slice(0, 3)]);
-          }
-          return filterHealthy(models.slice(0, 4));
+          return buildDiverseCandidates(preferred, models);
         } catch (err) {
           if (err.status === 400 || err.status === 401 || err.status === 403) {
             throw err;
           }
-          return filterHealthy([...preferred, ...fallback]);
+          return buildDiverseCandidates(preferred, fallback);
         }
       }
 
@@ -2976,6 +3003,7 @@
         let usedModel = candidates[0];
         let lastError = null;
         let saw429 = false;
+        let saw503 = false;
         const attemptErrors = [];
 
         for (let i = 0; i < candidates.length; i += 1) {
@@ -2993,6 +3021,7 @@
               timeoutMs,
               onPartialStudents
             );
+            modelCooldownUntil.delete(modelId);
             return { result, usedModel };
           } catch (err) {
             lastError = err;
@@ -3003,21 +3032,49 @@
             if (err.status === 404) {
               brokenModelIds.add(modelId);
             }
+            const isOverload =
+              err.status === 503 ||
+              err.status === 500 ||
+              err.status === 502 ||
+              /high demand|overloaded|unavailable|try again later/i.test(err.message || "");
+            if (isOverload) {
+              saw503 = true;
+              modelCooldownUntil.set(modelId, Date.now() + 60000);
+            }
             if (err.status === 429) {
               saw429 = true;
+              modelCooldownUntil.set(modelId, Date.now() + 30000);
             }
-            if (candidates.length === 1) {
+            if (candidates.length === 1 && !isOverload && err.status !== 429) {
               throw err;
             }
           }
         }
 
-        const summary = attemptErrors.join(" | ") || (lastError && lastError.message) || "Không nhận được kết quả chấm.";
-        const outErr = new Error(summary);
-        if (saw429) {
+        const modelListLabel = candidates.join(", ");
+        let outErr;
+        if (saw503 && !saw429) {
+          outErr = new Error(
+            `Máy chủ Gemini đang quá tải tạm thời (${modelListLabel}). Vui lòng thử lại sau vài giây.`
+          );
+          outErr.status = 503;
+        } else if (saw429 && !saw503) {
+          outErr = new Error(`Đã chạm giới hạn tốc độ API (429) trên các model (${modelListLabel}).`);
           outErr.status = 429;
-        } else if (lastError && lastError.status) {
-          outErr.status = lastError.status;
+        } else if (saw429 && saw503) {
+          outErr = new Error(
+            `Các model đang quá tải hoặc chạm giới hạn tốc độ (429/503: ${modelListLabel}).`
+          );
+          outErr.status = 503;
+        } else {
+          const summary =
+            Array.from(new Set(attemptErrors)).join(" | ") ||
+            (lastError && lastError.message) ||
+            "Không nhận được kết quả chấm.";
+          outErr = new Error(summary);
+          if (lastError && lastError.status) {
+            outErr.status = lastError.status;
+          }
         }
         throw outErr;
       }
@@ -3691,6 +3748,7 @@
         formResetBtn.textContent = "Hủy";
         let activateNext = activateFirst;
         const retry429Map = new Map();
+        const retry503Map = new Map();
 
         try {
           while (state.docPendingQueue.length > 0 && epoch === state.sessionEpoch) {
@@ -3710,6 +3768,7 @@
               if (epoch !== state.sessionEpoch) break;
               activateNext = false;
               retry429Map.delete(row.rowKey);
+              retry503Map.delete(row.rowKey);
               const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
               const tokInfo = formatUsageSummary(usage);
               showFeedback(
@@ -3751,6 +3810,27 @@
                 setDocStatus(quotaMsg, true);
                 showFeedback(quotaMsg, true);
                 break;
+              }
+              if (err.status === 503) {
+                const count = (retry503Map.get(row.rowKey) || 0) + 1;
+                retry503Map.set(row.rowKey, count);
+                if (count <= 3) {
+                  state.docPendingQueue.unshift(nextKey);
+                  const waitSec = [6, 12, 20][count - 1] || 20;
+                  const waitMsg = `Máy chủ Gemini đang quá tải tạm thời (503), tự chờ ${waitSec}s rồi chấm tiếp ${row.name} (lần ${count}/3)...`;
+                  setDocStatus(waitMsg, true);
+                  showFeedback(waitMsg, true);
+                  renderDocStudentList();
+                  if (state.docAbortController) {
+                    await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
+                  }
+                  continue;
+                }
+                const overloadMsg = `Máy chủ Gemini đang quá tải khi chấm ${row.name}. Hãy bấm "Thử lại" sau ít phút.`;
+                state.docErrorMap.set(row.rowKey, overloadMsg);
+                setDocStatus(overloadMsg, true);
+                showFeedback(overloadMsg, true);
+                continue;
               }
               state.docErrorMap.set(row.rowKey, err.message);
               setDocStatus(`Lỗi khi chấm ${row.name}: ${err.message}`, true);
@@ -3833,6 +3913,7 @@
               doneCount += 1;
               const prev = state.docGradedMap.get(row.rowKey);
               if ((!prev || prev.hash !== row.hash) && !state.docPendingQueue.includes(row.rowKey)) {
+                state.docErrorMap.delete(row.rowKey);
                 state.docPendingQueue.push(row.rowKey);
                 newlyQueued += 1;
               }
@@ -4010,18 +4091,45 @@
             renderActiveStudent();
           };
 
-          const { result, usedModel } = await runStreamingWithFallback({
-            apiKey,
-            candidates,
-            parts,
-            signal: state.abortController.signal,
-            timeoutMs: perModelTimeout,
-            onAttemptStart: (modelId) => {
-              currentStageMsg = `Đang streaming chấm bài bằng ${modelId}`;
+          let batchRun;
+          try {
+            batchRun = await runStreamingWithFallback({
+              apiKey,
+              candidates,
+              parts,
+              signal: state.abortController.signal,
+              timeoutMs: perModelTimeout,
+              onAttemptStart: (modelId) => {
+                currentStageMsg = `Đang streaming chấm bài bằng ${modelId}`;
+                updateTimerUI();
+              },
+              onPartialStudents: (partialStudents) => applyStreamedBatch(partialStudents, false)
+            });
+          } catch (batchErr) {
+            if (batchErr.status === 503 && epoch === state.sessionEpoch && !batchErr.isUserCancel) {
+              currentStageMsg = "Máy chủ Gemini đang quá tải (503), tự thử lại sau 5s";
               updateTimerUI();
-            },
-            onPartialStudents: (partialStudents) => applyStreamedBatch(partialStudents, false)
-          });
+              await sleepAbortable(5000, state.abortController.signal);
+              if (epoch !== state.sessionEpoch) return;
+              const retryCandidates = await resolveModelCandidates(apiKey, state.abortController.signal);
+              if (epoch !== state.sessionEpoch) return;
+              batchRun = await runStreamingWithFallback({
+                apiKey,
+                candidates: retryCandidates,
+                parts,
+                signal: state.abortController.signal,
+                timeoutMs: perModelTimeout,
+                onAttemptStart: (modelId) => {
+                  currentStageMsg = `Đang thử lại streaming bằng ${modelId}`;
+                  updateTimerUI();
+                },
+                onPartialStudents: (partialStudents) => applyStreamedBatch(partialStudents, false)
+              });
+            } else {
+              throw batchErr;
+            }
+          }
+          const { result, usedModel } = batchRun;
 
           if (epoch !== state.sessionEpoch) return;
 
