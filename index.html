@@ -287,6 +287,7 @@
       border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; line-height: 1.4;
     }
     .doc-status-line.is-error { color: var(--err-grammar); background: var(--err-grammar-bg); border-color: var(--err-grammar); }
+    .doc-status-line.is-warning { color: var(--err-logic); background: var(--err-logic-bg); border-color: var(--err-logic); }
     .doc-student-list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; }
     .doc-student-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -327,6 +328,7 @@
     }
     .grade-feedback.is-visible { display: block; }
     .grade-feedback.is-error { color: var(--err-grammar); background: var(--err-grammar-bg); border-color: var(--err-grammar); }
+    .grade-feedback.is-warning { color: var(--err-logic); background: var(--err-logic-bg); border-color: var(--err-logic); }
 
     /* Right Column */
     .main-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -2111,9 +2113,12 @@
       /* -----------------------------
        * Gemini AI Integration
        * ----------------------------- */
-      function showFeedback(message, isError = false) {
+      function showFeedback(message, tone = false) {
+        const isError = tone === true || tone === "error";
+        const isWarning = tone === "warning";
         gradeFeedbackEl.textContent = message;
         gradeFeedbackEl.classList.toggle("is-error", isError);
+        gradeFeedbackEl.classList.toggle("is-warning", isWarning);
         gradeFeedbackEl.classList.add("is-visible");
       }
 
@@ -2190,6 +2195,8 @@
         if (/hydrogen/i.test(clean)) bonus += 0.05;
         // Giữ model -lite ngay sau bản chính cùng thế hệ để dự phòng nhanh khi bản chính quá tải
         if (/lite/i.test(clean)) bonus -= 0.08;
+        // Giữ model pro ở cuối danh sách dự phòng khi cả Hydrogen và Flash đều nghẽn
+        if (/pro/i.test(clean)) bonus -= 0.5;
         // Ưu tiên model ổn định (GA) trước model preview/exp trong chế độ Tự động
         if (/exp|preview/i.test(clean)) bonus -= 1.2;
         if (/latest/i.test(clean)) bonus -= 0.1;
@@ -2224,8 +2231,8 @@
             return (
               methods.includes("generateContent") &&
               /gemini/i.test(name) &&
-              /hydrogen|flash/i.test(name) &&
-              !/tts|image|audio|robotics|computer-use|embedding|live|thinking/i.test(name)
+              /hydrogen|flash|pro/i.test(name) &&
+              !/tts|image|audio|robotics|computer-use|embedding|live|thinking|vision/i.test(name)
             );
           })
           .sort((a, b) => parseModelScore(b.name) - parseModelScore(a.name))
@@ -2347,6 +2354,7 @@
           addUpTo(unique.filter((id) => !/-lite/i.test(id)), 2);
           addUpTo(unique.filter((id) => /-lite/i.test(id)), 2);
           addUpTo(unique.filter((id) => /gemini-2\.5/i.test(id)), 2);
+          addUpTo(unique.filter((id) => /pro/i.test(id)), 1);
           addUpTo(unique, 6);
 
           const now = Date.now();
@@ -2906,7 +2914,29 @@
         }
       }
 
-      async function streamGeminiWithModel(apiKey, modelId, parts, parentSignal, timeoutMs = 45000, onPartialStudents = null) {
+      function extractGenerateContentResponse(data) {
+        const candidate = data && data.candidates && data.candidates[0];
+        const parts =
+          candidate && candidate.content && Array.isArray(candidate.content.parts)
+            ? candidate.content.parts
+            : [];
+        return {
+          rawText: parts.filter((p) => !p.thought).map((p) => p.text || "").join(""),
+          finishReason: candidate ? candidate.finishReason || "" : "",
+          usage: (data && data.usageMetadata) || null
+        };
+      }
+
+      async function streamGeminiWithModel(
+        apiKey,
+        modelId,
+        parts,
+        parentSignal,
+        timeoutMs = 45000,
+        onPartialStudents = null,
+        options = {}
+      ) {
+        const preferNonStreaming = Boolean(options && options.preferNonStreaming);
         const hasImages = parts.some((p) => p && p.inlineData);
         const generationConfig = {
           temperature: 0.2,
@@ -2943,16 +2973,24 @@
           onPartialStudents(partialStudents);
         };
 
-        let streamRes;
-        try {
-          streamRes = await fetchStreamGenerateContent(
+        const runRequestWithConfig = async (requestBody) => {
+          if (preferNonStreaming) {
+            const data = await fetchGenerateContent(apiKey, modelId, requestBody, parentSignal, timeoutMs);
+            return extractGenerateContentResponse(data);
+          }
+          return fetchStreamGenerateContent(
             apiKey,
             modelId,
-            bodyFast,
+            requestBody,
             parentSignal,
             timeoutMs,
             handleChunkText
           );
+        };
+
+        let streamRes;
+        try {
+          streamRes = await runRequestWithConfig(bodyFast);
         } catch (err) {
           if (err.status === 400 && /thinking|budget|level|media|token/i.test(err.message || "")) {
             const plainConfig = {
@@ -2960,29 +2998,22 @@
               maxOutputTokens: /token/i.test(err.message || "") ? 8192 : MAX_OUTPUT_TOKENS,
               responseMimeType: "application/json"
             };
-            streamRes = await fetchStreamGenerateContent(
-              apiKey,
-              modelId,
-              { contents: [{ role: "user", parts }], generationConfig: plainConfig },
-              parentSignal,
-              timeoutMs,
-              handleChunkText
-            );
+            streamRes = await runRequestWithConfig({
+              contents: [{ role: "user", parts }],
+              generationConfig: plainConfig
+            });
           } else {
             throw err;
           }
         }
 
-        if (!streamRes.rawText) {
+        if (!preferNonStreaming && !streamRes.rawText) {
           const fallbackData = await fetchGenerateContent(apiKey, modelId, bodyFast, parentSignal, timeoutMs);
-          const candidate = fallbackData && fallbackData.candidates && fallbackData.candidates[0];
+          const extracted = extractGenerateContentResponse(fallbackData);
           streamRes = {
-            rawText:
-              candidate && candidate.content && Array.isArray(candidate.content.parts)
-                ? candidate.content.parts.filter((p) => !p.thought).map((p) => p.text || "").join("")
-                : "",
-            finishReason: candidate ? candidate.finishReason : streamRes.finishReason,
-            usage: (fallbackData && fallbackData.usageMetadata) || streamRes.usage
+            rawText: extracted.rawText,
+            finishReason: extracted.finishReason || streamRes.finishReason,
+            usage: extracted.usage || streamRes.usage
           };
         }
 
@@ -2997,7 +3028,8 @@
         signal,
         timeoutMs,
         onAttemptStart,
-        onPartialStudents
+        onPartialStudents,
+        preferNonStreaming = false
       }) {
         let result = null;
         let usedModel = candidates[0];
@@ -3019,7 +3051,8 @@
               parts,
               signal,
               timeoutMs,
-              onPartialStudents
+              onPartialStudents,
+              { preferNonStreaming }
             );
             modelCooldownUntil.delete(modelId);
             return { result, usedModel };
@@ -3426,18 +3459,21 @@
         return { rows, validTableFound };
       }
 
-      function setDocStatus(message, isError = false) {
+      function setDocStatus(message, tone = false) {
+        const isError = tone === true || tone === "error";
+        const isWarning = tone === "warning";
         state.docStatusMsg = message;
         state.docStatusError = isError;
         if (!message) {
           docStatusLineEl.textContent = "";
           docStatusLineEl.classList.add("is-hidden");
-          docStatusLineEl.classList.remove("is-error");
+          docStatusLineEl.classList.remove("is-error", "is-warning");
           return;
         }
         docStatusLineEl.textContent = message;
         docStatusLineEl.classList.remove("is-hidden");
         docStatusLineEl.classList.toggle("is-error", isError);
+        docStatusLineEl.classList.toggle("is-warning", isWarning);
       }
 
       function renderDocStudentList() {
@@ -3603,12 +3639,13 @@
         return idx;
       }
 
-      async function gradeSingleDocRowStreaming(row, activateOnStart) {
+      async function gradeSingleDocRowStreaming(row, activateOnStart, options = {}) {
         const apiKey = apiKeyInput.value.trim();
         if (!apiKey) {
           throw new Error("Chưa nhập Gemini API Key để tự động chấm bài.");
         }
 
+        const preferNonStreaming = Boolean(options && options.preferNonStreaming);
         const epoch = state.sessionEpoch;
         const signal = state.docAbortController ? state.docAbortController.signal : null;
         const existingTabIdx = state.students.findIndex((s) => s.docRowKey === row.rowKey);
@@ -3648,9 +3685,12 @@
             parts,
             signal,
             timeoutMs: perModelTimeout,
+            preferNonStreaming,
             onAttemptStart: (modelId) => {
               if (epoch !== state.sessionEpoch) return;
-              const msg = `Đang streaming chấm bài của ${row.name} bằng ${modelId}...`;
+              const msg = preferNonStreaming
+                ? `Đang chấm bài của ${row.name} bằng ${modelId} (chế độ ổn định)...`
+                : `Đang streaming chấm bài của ${row.name} bằng ${modelId}...`;
               setDocStatus(msg, false);
               showFeedback(msg, false);
             },
@@ -3764,7 +3804,10 @@
             renderDocStudentList();
 
             try {
-              const { usedModel, usage } = await gradeSingleDocRowStreaming(row, activateNext);
+              const preferNonStreaming = (retry503Map.get(row.rowKey) || 0) > 0;
+              const { usedModel, usage } = await gradeSingleDocRowStreaming(row, activateNext, {
+                preferNonStreaming
+              });
               if (epoch !== state.sessionEpoch) break;
               activateNext = false;
               retry429Map.delete(row.rowKey);
@@ -3797,8 +3840,8 @@
                   const retryMatch = String(err.message || "").match(/retry[^\d]*(\d+(?:\.\d+)?)/i);
                   const waitSec = retryMatch ? Math.min(30, Math.max(8, Math.ceil(parseFloat(retryMatch[1])))) : 15;
                   const waitMsg = `Model đang chạm giới hạn tốc độ (429), tự chờ ${waitSec}s rồi chấm tiếp ${row.name} (lần ${count}/2)...`;
-                  setDocStatus(waitMsg, true);
-                  showFeedback(waitMsg, true);
+                  setDocStatus(waitMsg, "warning");
+                  showFeedback(waitMsg, "warning");
                   renderDocStudentList();
                   if (state.docAbortController) {
                     await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
@@ -3817,9 +3860,9 @@
                 if (count <= 3) {
                   state.docPendingQueue.unshift(nextKey);
                   const waitSec = [6, 12, 20][count - 1] || 20;
-                  const waitMsg = `Máy chủ Gemini đang quá tải tạm thời (503), tự chờ ${waitSec}s rồi chấm tiếp ${row.name} (lần ${count}/3)...`;
-                  setDocStatus(waitMsg, true);
-                  showFeedback(waitMsg, true);
+                  const waitMsg = `Máy chủ Gemini đang quá tải tạm thời (503), tự chờ ${waitSec}s rồi thử lại ở chế độ ổn định cho ${row.name} (lần ${count}/3)...`;
+                  setDocStatus(waitMsg, "warning");
+                  showFeedback(waitMsg, "warning");
                   renderDocStudentList();
                   if (state.docAbortController) {
                     await sleepAbortable(waitSec * 1000, state.docAbortController.signal);
@@ -4119,8 +4162,9 @@
                 parts,
                 signal: state.abortController.signal,
                 timeoutMs: perModelTimeout,
+                preferNonStreaming: true,
                 onAttemptStart: (modelId) => {
-                  currentStageMsg = `Đang thử lại streaming bằng ${modelId}`;
+                  currentStageMsg = `Đang thử lại ở chế độ ổn định bằng ${modelId}`;
                   updateTimerUI();
                 },
                 onPartialStudents: (partialStudents) => applyStreamedBatch(partialStudents, false)
