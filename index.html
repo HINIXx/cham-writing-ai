@@ -3901,6 +3901,42 @@
         }
       }
 
+      // Browser-side copy of api/fetch-doc.mjs, used on static hosts (GitHub Pages). Returns a Response with the same JSON shape.
+      async function fetchGoogleDocDirect(rawUrl, signal) {
+        const asJson = (payload, status = 200) =>
+          new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+        const input = String(rawUrl || "").trim();
+        const pub = input.match(/^https?:\/\/docs\.google\.com\/document\/d\/e\/([a-zA-Z0-9_-]{10,160})(?:\/|$|\?|#)/i);
+        const std = input.match(/^https?:\/\/docs\.google\.com\/document\/d\/([a-zA-Z0-9_-]{10,120})(?:\/|$|\?|#)/i);
+        const bare = /^[a-zA-Z0-9_-]{20,120}$/.test(input) ? input : null;
+        const exportUrl = pub
+          ? `https://docs.google.com/document/d/e/${pub[1]}/pub`
+          : (std || bare)
+            ? `https://docs.google.com/document/d/${std ? std[1] : bare}/export?format=html`
+            : null;
+        if (!exportUrl) {
+          return asJson({ error: "Link Google Doc không hợp lệ. Hãy dán link dạng https://docs.google.com/document/d/.../edit" }, 400);
+        }
+        let upstream;
+        try {
+          upstream = await fetch(exportUrl, { cache: "no-store", redirect: "follow", signal });
+        } catch (err) {
+          if (err && err.name === "AbortError") throw err;
+          // A private Doc redirects to the Google sign-in page, which the browser blocks as a CORS error
+          return asJson({ error: "Không đọc được Google Doc. Hãy mở Chia sẻ → 'Bất kỳ ai có liên kết đều có thể xem'." }, 403);
+        }
+        if (upstream.status === 404) return asJson({ error: "Không tìm thấy Google Doc này. Hãy kiểm tra lại link." }, 404);
+        if (upstream.status === 401 || upstream.status === 403) {
+          return asJson({ error: "Không đọc được Google Doc (đang bị giới hạn quyền). Hãy mở Chia sẻ → 'Bất kỳ ai có liên kết đều có thể xem'." }, 403);
+        }
+        if (!upstream.ok) return asJson({ error: `Google Docs trả về lỗi HTTP ${upstream.status}.` }, 502);
+        const html = await upstream.text();
+        if (html.includes("ServiceLogin") || html.includes("accounts.google.com/v3/signin")) {
+          return asJson({ error: "Google Doc đang yêu cầu đăng nhập. Hãy bật chế độ Chia sẻ 'Bất kỳ ai có liên kết đều có thể xem'." }, 403);
+        }
+        return asJson({ html, fetchedAt: Date.now() });
+      }
+
       async function syncGoogleDoc({ silent = false, activateOnNew = false } = {}) {
         const rawUrl = docUrlInput.value.trim();
         state.docUrl = rawUrl;
@@ -3922,11 +3958,15 @@
         if (!silent) docSyncBtn.textContent = "Đang quét...";
 
         try {
+          // GitHub Pages has no /api server: fetch the Doc export straight from Google (CORS allowed for https sites)
+          const isStaticHost = window.location.hostname.endsWith("github.io");
           const apiBase = window.location.protocol === "file:" ? "https://cham-writing-ai.vercel.app" : "";
-          const res = await fetch(`${apiBase}/api/fetch-doc?url=${encodeURIComponent(rawUrl)}`, {
-            cache: "no-store",
-            signal: state.docSyncAbortController.signal
-          });
+          const res = isStaticHost
+            ? await fetchGoogleDocDirect(rawUrl, state.docSyncAbortController.signal)
+            : await fetch(`${apiBase}/api/fetch-doc?url=${encodeURIComponent(rawUrl)}`, {
+                cache: "no-store",
+                signal: state.docSyncAbortController.signal
+              });
           if (epoch !== state.sessionEpoch) return false;
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
