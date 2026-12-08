@@ -2642,6 +2642,43 @@
         throw err;
       }
 
+      /* -----------------------------
+       * 429 explained: daily quota vs per-minute vs no credit
+       * Returns { quotaKind: "daily" | "billing" | "minute" | "unknown", hint: Vietnamese sentence }
+       * ----------------------------- */
+      function describeRateLimitError(data, provider) {
+        const e = (data && data.error) || {};
+        const msg = String(e.message || "");
+        if (provider === "openai") {
+          if (e.code === "insufficient_quota" || /insufficient_quota|exceeded your current quota|billing/i.test(msg)) {
+            return {
+              quotaKind: "billing",
+              hint: "Key ChatGPT đã hết tiền hoặc chưa nạp tiền (insufficient_quota). Vào platform.openai.com → Billing để nạp; chờ sẽ không tự hết."
+            };
+          }
+          return { quotaKind: "minute", hint: "ChatGPT: gửi quá nhiều lượt trong 1 phút. Chờ khoảng 1 phút rồi thử lại." };
+        }
+        const details = Array.isArray(e.details) ? e.details : [];
+        const quotaIds = details
+          .flatMap((d) => (Array.isArray(d.violations) ? d.violations : []))
+          .map((v) => `${v.quotaId || ""} ${v.quotaMetric || ""}`)
+          .join(" ");
+        const modelMatch = msg.match(/model:\s*([\w.-]+)/i);
+        const limitMatch = msg.match(/limit:\s*(\d+)/i);
+        const modelTxt = modelMatch ? ` (${modelMatch[1].replace(/\.+$/, "")})` : "";
+        const limitTxt = limitMatch ? `, giới hạn ${limitMatch[1]} lượt` : "";
+        if (/PerDay/i.test(quotaIds)) {
+          return {
+            quotaKind: "daily",
+            hint: `Key Gemini đã dùng hết lượt miễn phí trong NGÀY${modelTxt}${limitTxt}. Khoảng 15h chiều (giờ VN) Google cấp lại; hoặc chọn model khác / bật trả phí cho key.`
+          };
+        }
+        if (/PerMinute/i.test(quotaIds)) {
+          return { quotaKind: "minute", hint: `Key Gemini gửi quá nhiều lượt trong 1 phút${modelTxt}${limitTxt}. Chờ khoảng 1 phút rồi thử lại.` };
+        }
+        return { quotaKind: "unknown", hint: msg ? `Gemini báo: ${msg.slice(0, 220)}` : "" };
+      }
+
       async function fetchGenerateContent(apiKey, modelId, body, parentSignal, timeoutMs = 55000) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const ctrl = createTimeoutController(parentSignal, timeoutMs);
@@ -2659,6 +2696,7 @@
             const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
             const err = new Error(msg);
             err.status = res.status;
+            if (res.status === 429) Object.assign(err, describeRateLimitError(data, "gemini"));
             throw err;
           }
           return data;
@@ -2916,6 +2954,7 @@
             const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
             const err = new Error(msg);
             err.status = res.status;
+            if (res.status === 429) Object.assign(err, describeRateLimitError(data, "gemini"));
             throw err;
           }
 
@@ -3143,6 +3182,7 @@
         const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
         const err = new Error(`ChatGPT: ${msg}`);
         err.status = res.status;
+        if (res.status === 429) Object.assign(err, describeRateLimitError(data, "openai"));
         return err;
       }
 
@@ -3319,6 +3359,7 @@
         let usedModel = candidates[0];
         let lastError = null;
         let saw429 = false;
+        const rateLimitHints = [];
         let saw503 = false;
         const attemptErrors = [];
 
@@ -3362,6 +3403,7 @@
             if (err.status === 429) {
               saw429 = true;
               modelCooldownUntil.set(modelId, Date.now() + 30000);
+              if (err.hint) rateLimitHints.push({ kind: err.quotaKind, hint: err.hint });
             }
             if (candidates.length === 1 && !isOverload && err.status !== 429) {
               throw err;
@@ -3377,8 +3419,18 @@
           );
           outErr.status = 503;
         } else if (saw429 && !saw503) {
-          outErr = new Error(`Đã chạm giới hạn tốc độ API (429) trên các model (${modelListLabel}).`);
+          const uniqueHints = Array.from(new Set(rateLimitHints.map((h) => h.hint)));
+          outErr = new Error(
+            uniqueHints.length
+              ? uniqueHints.slice(0, 2).join(" · ")
+              : `Đã chạm giới hạn tốc độ API (429) trên các model (${modelListLabel}).`
+          );
           outErr.status = 429;
+          // Waiting only helps for per-minute limits; daily quota / no credit will not recover in seconds
+          const kinds = rateLimitHints.map((h) => h.kind);
+          outErr.quotaKind =
+            kinds.length && kinds.every((k) => k === "daily" || k === "billing") ? kinds[0] : "minute";
+          outErr.hint = uniqueHints[0] || "";
         } else if (saw429 && saw503) {
           outErr = new Error(
             `Các model đang quá tải hoặc chạm giới hạn tốc độ (429/503: ${modelListLabel}).`
@@ -4120,7 +4172,8 @@
               if (err.status === 429) {
                 const count = (retry429Map.get(row.rowKey) || 0) + 1;
                 retry429Map.set(row.rowKey, count);
-                if (count <= 2) {
+                const cannotRecoverSoon = err.quotaKind === "daily" || err.quotaKind === "billing";
+                if (count <= 2 && !cannotRecoverSoon) {
                   state.docPendingQueue.unshift(nextKey);
                   const retryMatch = String(err.message || "").match(/retry[^\d]*(\d+(?:\.\d+)?)/i);
                   const waitSec = retryMatch ? Math.min(30, Math.max(8, Math.ceil(parseFloat(retryMatch[1])))) : 15;
@@ -4133,7 +4186,9 @@
                   }
                   continue;
                 }
-                const quotaMsg = `API Key đã chạm giới hạn miễn phí (429) khi chấm ${row.name}. Hãy đợi 1–2 phút rồi bấm "Thử lại".`;
+                const quotaMsg = err.hint
+                  ? `Không chấm được ${row.name} (429): ${err.hint}`
+                  : `API Key đã chạm giới hạn miễn phí (429) khi chấm ${row.name}. Hãy đợi 1–2 phút rồi bấm "Thử lại".`;
                 state.docErrorMap.set(row.rowKey, quotaMsg);
                 setDocStatus(quotaMsg, true);
                 showFeedback(quotaMsg, true);
