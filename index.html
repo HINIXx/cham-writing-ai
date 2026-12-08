@@ -660,10 +660,14 @@
 
       <details class="ai-box" id="ai-settings-box" open>
         <summary>
-          <span>Kết nối AI (Gemini)</span>
+          <span id="ai-box-title">Kết nối AI (Gemini)</span>
           <span class="ai-status-dot" id="ai-key-status">Chưa nhập key</span>
         </summary>
         <div class="ai-box-body">
+          <select id="provider-select" class="select-input" aria-label="Chọn nhà cung cấp AI">
+            <option value="gemini">AI: Gemini (Google)</option>
+            <option value="openai">AI: ChatGPT (OpenAI)</option>
+          </select>
           <div class="key-row">
             <input id="api-key-input" class="text-input" type="password" autocomplete="off" placeholder="Dán Gemini API Key (AIza...)" aria-label="Gemini API Key" />
             <button type="button" class="btn-secondary" id="toggle-key-btn">Hiện</button>
@@ -679,7 +683,7 @@
             <option value="custom">Nhập tên model khác...</option>
           </select>
           <input id="custom-model-input" class="text-input is-hidden" type="text" placeholder="VD: gemini-4-hydrogen" aria-label="Tên model Gemini tùy chỉnh" />
-          <p class="field-note">Key chỉ lưu trên trình duyệt của bạn. Lấy key miễn phí tại <a class="ai-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.</p>
+          <p class="field-note" id="ai-key-note">Key chỉ lưu trên trình duyệt của bạn. Lấy key miễn phí tại <a class="ai-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.</p>
         </div>
       </details>
 
@@ -826,6 +830,11 @@
        * ----------------------------- */
       const STORAGE_KEY_API = "cham_writing_gemini_api_key";
       const STORAGE_KEY_MODEL = "cham_writing_gemini_model";
+      // ChatGPT (OpenAI) option: separate key + model so switching provider keeps both
+      const STORAGE_KEY_PROVIDER = "cham_writing_ai_provider";
+      const STORAGE_KEY_OPENAI_API = "cham_writing_openai_api_key";
+      const STORAGE_KEY_OPENAI_MODEL = "cham_writing_openai_model";
+      const OPENAI_AUTO_MODELS = ["gpt-6-luna", "gpt-6.1-terra"];
       const STORAGE_KEY_CUSTOM_MODEL = "cham_writing_gemini_custom_model";
       const STORAGE_KEY_DOC_URL = "cham_writing_google_doc_url";
 
@@ -963,6 +972,11 @@
       const testKeyBtn = document.getElementById("test-key-btn");
       const aiKeyStatusEl = document.getElementById("ai-key-status");
       const modelSelect = document.getElementById("model-select");
+      const providerSelect = document.getElementById("provider-select");
+      const aiBoxTitleEl = document.getElementById("ai-box-title");
+      const aiKeyNoteEl = document.getElementById("ai-key-note");
+      const GEMINI_MODEL_OPTIONS_HTML = modelSelect.innerHTML;
+      const GEMINI_KEY_NOTE_HTML = aiKeyNoteEl.innerHTML;
       const customModelInput = document.getElementById("custom-model-input");
 
       const gradeBtn = document.getElementById("grade-btn");
@@ -1757,8 +1771,61 @@
       updateKeyStatus();
       syncCustomModelVisibility();
 
+      function getProvider() {
+        return providerSelect.value === "openai" ? "openai" : "gemini";
+      }
+      function currentKeyStorage() {
+        return getProvider() === "openai" ? STORAGE_KEY_OPENAI_API : STORAGE_KEY_API;
+      }
+      function currentModelStorage() {
+        return getProvider() === "openai" ? STORAGE_KEY_OPENAI_MODEL : STORAGE_KEY_MODEL;
+      }
+
+      // Swap key, model list and help text between Gemini and ChatGPT
+      function applyProvider(provider) {
+        providerSelect.value = provider === "openai" ? "openai" : "gemini";
+        storageSet(STORAGE_KEY_PROVIDER, providerSelect.value);
+        if (getProvider() === "openai") {
+          modelSelect.innerHTML =
+            '<option value="auto">Model: Tự động (gpt-6-luna · nhanh, rẻ)</option>' +
+            '<option value="gpt-6-luna">gpt-6-luna (nhanh nhất, rẻ nhất)</option>' +
+            '<option value="gpt-6.1-terra">gpt-6.1-terra (nhanh, đọc ảnh tốt)</option>' +
+            '<option value="gpt-6.2-sol">gpt-6.2-sol (kỹ hơn, chậm hơn)</option>' +
+            '<option value="custom">Nhập tên model khác...</option>';
+          apiKeyInput.placeholder = "Dán OpenAI API Key (sk-...)";
+          apiKeyInput.setAttribute("aria-label", "OpenAI API Key");
+          modelSelect.setAttribute("aria-label", "Chọn model ChatGPT");
+          customModelInput.placeholder = "VD: gpt-6-luna";
+          aiBoxTitleEl.textContent = "Kết nối AI (ChatGPT)";
+          aiKeyNoteEl.innerHTML =
+            'Key chỉ lưu trên trình duyệt của bạn. Tạo key tại <a class="ai-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI Platform</a> (tính phí theo lượt dùng, cần nạp tiền; gói ChatGPT Plus không kèm API).';
+        } else {
+          modelSelect.innerHTML = GEMINI_MODEL_OPTIONS_HTML;
+          apiKeyInput.placeholder = "Dán Gemini API Key (AIza...)";
+          apiKeyInput.setAttribute("aria-label", "Gemini API Key");
+          modelSelect.setAttribute("aria-label", "Chọn model Gemini");
+          customModelInput.placeholder = "VD: gemini-4-hydrogen";
+          aiBoxTitleEl.textContent = "Kết nối AI (Gemini)";
+          aiKeyNoteEl.innerHTML = GEMINI_KEY_NOTE_HTML;
+        }
+        const fallbackModel = getProvider() === "openai" ? "auto" : "gemini-4-hydrogen";
+        const savedModelId = storageGet(currentModelStorage(), fallbackModel);
+        modelSelect.value = Array.from(modelSelect.options).some((o) => o.value === savedModelId)
+          ? savedModelId
+          : fallbackModel;
+        apiKeyInput.value = storageGet(currentKeyStorage());
+        cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
+        brokenModelIds.clear();
+        modelCooldownUntil.clear();
+        updateKeyStatus();
+        syncCustomModelVisibility();
+      }
+
+      applyProvider(storageGet(STORAGE_KEY_PROVIDER, "gemini"));
+      providerSelect.addEventListener("change", () => applyProvider(providerSelect.value));
+
       apiKeyInput.addEventListener("input", () => {
-        storageSet(STORAGE_KEY_API, apiKeyInput.value.trim());
+        storageSet(currentKeyStorage(), apiKeyInput.value.trim());
         cachedModelsState = { apiKey: "", models: null, fetchedAt: 0 };
         brokenModelIds.clear();
         modelCooldownUntil.clear();
@@ -1777,7 +1844,7 @@
       });
 
       modelSelect.addEventListener("change", () => {
-        storageSet(STORAGE_KEY_MODEL, modelSelect.value);
+        storageSet(currentModelStorage(), modelSelect.value);
         syncCustomModelVisibility();
       });
 
@@ -2284,7 +2351,11 @@
         const apiKey = apiKeyInput.value.trim();
         if (!apiKey) {
           apiKeyInput.focus();
-          showFeedback("Hãy dán Gemini API Key trước khi kiểm tra.", true);
+          showFeedback("Hãy dán API Key trước khi kiểm tra.", true);
+          return;
+        }
+        if (getProvider() === "openai") {
+          await testOpenAIKey(apiKey);
           return;
         }
         testKeyBtn.disabled = true;
@@ -2322,6 +2393,10 @@
             throw new Error("Bạn đang chọn nhập model thủ công nhưng chưa điền tên model.");
           }
           return [custom];
+        }
+
+        if (getProvider() === "openai") {
+          return selected === "auto" ? [...OPENAI_AUTO_MODELS] : [selected];
         }
 
         const fallback = [
@@ -3021,6 +3096,215 @@
         return { parsed, usage: streamRes.usage };
       }
 
+      /* -----------------------------
+       * ChatGPT (OpenAI Chat Completions) — same inputs/outputs as streamGeminiWithModel
+       * ----------------------------- */
+      const OPENAI_MAX_OUTPUT_TOKENS = 32768;
+
+      // Lowest reasoning effort each model accepts: fastest grading
+      function getOpenAIReasoningEffort(modelId) {
+        if (/luna/i.test(modelId)) return "none";
+        return "low";
+      }
+
+      // Gemini parts ({text} / {inlineData}) → OpenAI message content
+      function geminiPartsToOpenAIContent(parts) {
+        return parts
+          .map((p) => {
+            if (p && p.inlineData) {
+              return {
+                type: "image_url",
+                image_url: { url: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}`, detail: "auto" }
+              };
+            }
+            if (p && typeof p.text === "string") return { type: "text", text: p.text };
+            return null;
+          })
+          .filter(Boolean);
+      }
+
+      function openAIUsageToGemini(usage) {
+        if (!usage) return null;
+        return {
+          promptTokenCount: usage.prompt_tokens || 0,
+          candidatesTokenCount: usage.completion_tokens || 0,
+          totalTokenCount: usage.total_tokens || 0
+        };
+      }
+
+      function openAIFinishToGemini(reason) {
+        if (reason === "length") return "MAX_TOKENS";
+        if (reason === "content_filter") return "SAFETY";
+        return reason ? "STOP" : "";
+      }
+
+      async function openAIErrorFromResponse(res) {
+        const data = await res.json().catch(() => ({}));
+        const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+        const err = new Error(`ChatGPT: ${msg}`);
+        err.status = res.status;
+        return err;
+      }
+
+      async function fetchOpenAIChat(apiKey, body, parentSignal, timeoutMs, onChunkText) {
+        const ctrl = createTimeoutController(parentSignal, timeoutMs);
+        try {
+          const res = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+            body: JSON.stringify(body),
+            signal: ctrl.signal
+          });
+          if (!res.ok) throw await openAIErrorFromResponse(res);
+
+          if (!body.stream || !res.body || typeof res.body.getReader !== "function") {
+            const data = body.stream ? null : await res.json();
+            const choice = data && data.choices && data.choices[0];
+            return {
+              rawText: (choice && choice.message && choice.message.content) || "",
+              finishReason: openAIFinishToGemini(choice && choice.finish_reason),
+              usage: openAIUsageToGemini(data && data.usage)
+            };
+          }
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let accumulatedText = "";
+          let finishReason = "";
+          let usage = null;
+          const processSseLine = (line) => {
+            if (!line.startsWith("data:")) return;
+            const jsonStr = line.slice(5).trim();
+            if (!jsonStr || jsonStr === "[DONE]") return;
+            try {
+              const payload = JSON.parse(jsonStr);
+              if (payload.usage) usage = payload.usage;
+              const choice = payload.choices && payload.choices[0];
+              if (!choice) return;
+              if (choice.finish_reason) finishReason = choice.finish_reason;
+              const piece = choice.delta && choice.delta.content;
+              if (piece) {
+                accumulatedText += piece;
+                if (typeof onChunkText === "function") onChunkText(accumulatedText);
+              }
+            } catch (err) {
+              // Ignore malformed SSE event
+            }
+          };
+          while (true) {
+            const { value, done } = await reader.read();
+            ctrl.resetTimer();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || "";
+            lines.forEach(processSseLine);
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) buffer.split(/\r?\n/).forEach(processSseLine);
+          return {
+            rawText: accumulatedText,
+            finishReason: openAIFinishToGemini(finishReason),
+            usage: openAIUsageToGemini(usage)
+          };
+        } catch (err) {
+          handleFetchAbortError(err, (body && body.model) || "ChatGPT", timeoutMs, ctrl.isTimedOut(), parentSignal);
+        } finally {
+          ctrl.cleanup();
+        }
+      }
+
+      async function streamOpenAIWithModel(
+        apiKey,
+        modelId,
+        parts,
+        parentSignal,
+        timeoutMs = 45000,
+        onPartialStudents = null,
+        options = {}
+      ) {
+        const preferNonStreaming = Boolean(options && options.preferNonStreaming);
+        const stream = !preferNonStreaming;
+        const body = {
+          model: modelId,
+          messages: [{ role: "user", content: geminiPartsToOpenAIContent(parts) }],
+          response_format: { type: "json_object" },
+          max_completion_tokens: OPENAI_MAX_OUTPUT_TOKENS,
+          reasoning_effort: getOpenAIReasoningEffort(modelId),
+          stream
+        };
+        if (stream) body.stream_options = { include_usage: true };
+
+        // Same throttled partial-tab updates as the Gemini path
+        let lastEmitAt = 0;
+        let lastSignature = "";
+        const handleChunkText = (accumulatedText) => {
+          if (typeof onPartialStudents !== "function") return;
+          const now = Date.now();
+          if (now - lastEmitAt < 80) return;
+          lastEmitAt = now;
+          const partialStudents = extractPartialStudentsFromStream(accumulatedText);
+          if (partialStudents.length === 0) return;
+          const sig = partialStudents
+            .map((s) => `${s.name}|${(s.segments || []).length}|${(s.promptCriteria || []).length}|${(s.strengths || []).length}|${(s.improvements || []).length}`)
+            .join(";");
+          if (sig === lastSignature) return;
+          lastSignature = sig;
+          onPartialStudents(partialStudents);
+        };
+
+        let res;
+        try {
+          res = await fetchOpenAIChat(apiKey, body, parentSignal, timeoutMs, handleChunkText);
+        } catch (err) {
+          // Older/other models may reject reasoning_effort or JSON mode: retry once without them
+          if (err.status === 400 && /reasoning|response_format|json/i.test(err.message || "")) {
+            const plainBody = { ...body };
+            delete plainBody.reasoning_effort;
+            delete plainBody.response_format;
+            res = await fetchOpenAIChat(apiKey, plainBody, parentSignal, timeoutMs, handleChunkText);
+          } else {
+            throw err;
+          }
+        }
+
+        const parsed = parseGeminiJsonPayload(res.rawText, res.finishReason, modelId);
+        return { parsed, usage: res.usage };
+      }
+
+      async function testOpenAIKey(apiKey) {
+        testKeyBtn.disabled = true;
+        testKeyBtn.textContent = "Đang thử...";
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
+        try {
+          const res = await fetch("https://api.openai.com/v1/models", {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: ctrl.signal
+          });
+          if (!res.ok) throw await openAIErrorFromResponse(res);
+          const data = await res.json().catch(() => ({}));
+          const ids = (data.data || []).map((m) => m.id);
+          const usable = OPENAI_AUTO_MODELS.filter((id) => ids.includes(id));
+          aiKeyStatusEl.textContent = "Key hợp lệ";
+          aiKeyStatusEl.classList.add("is-ready");
+          showFeedback(
+            usable.length
+              ? `Kết nối ChatGPT thành công. Dùng được: ${usable.join(", ")}.`
+              : "Key ChatGPT hợp lệ, nhưng chưa thấy gpt-6-luna / gpt-6.1-terra trong tài khoản — hãy chọn model khác hoặc nhập tên model.",
+            false
+          );
+        } catch (err) {
+          const msg = err.name === "AbortError" ? "Hết thời gian kết nối (15s)." : err.message;
+          showFeedback(`Kiểm tra key thất bại: ${msg}`, true);
+        } finally {
+          clearTimeout(timer);
+          testKeyBtn.disabled = false;
+          testKeyBtn.textContent = "Kiểm tra";
+        }
+      }
+
       async function runStreamingWithFallback({
         apiKey,
         candidates,
@@ -3045,7 +3329,8 @@
             onAttemptStart(modelId, i, candidates.length);
           }
           try {
-            result = await streamGeminiWithModel(
+            const streamWithModel = getProvider() === "openai" ? streamOpenAIWithModel : streamGeminiWithModel;
+            result = await streamWithModel(
               apiKey,
               modelId,
               parts,
@@ -3642,7 +3927,7 @@
       async function gradeSingleDocRowStreaming(row, activateOnStart, options = {}) {
         const apiKey = apiKeyInput.value.trim();
         if (!apiKey) {
-          throw new Error("Chưa nhập Gemini API Key để tự động chấm bài.");
+          throw new Error("Chưa nhập API Key (Gemini hoặc ChatGPT) để tự động chấm bài.");
         }
 
         const preferNonStreaming = Boolean(options && options.preferNonStreaming);
@@ -3778,7 +4063,7 @@
         const apiKey = apiKeyInput.value.trim();
         if (!apiKey) {
           document.getElementById("ai-settings-box").open = true;
-          setDocStatus("Có bài đã chọn \"Đã hoàn thành\" — hãy dán Gemini API Key ở dưới để bắt đầu chấm.", true);
+          setDocStatus("Có bài đã chọn \"Đã hoàn thành\" — hãy dán API Key (Gemini hoặc ChatGPT) ở dưới để bắt đầu chấm.", true);
           return;
         }
 
@@ -4078,7 +4363,7 @@
           document.getElementById("ai-settings-box").open = true;
           apiKeyInput.focus();
           showFeedback(
-            "Bạn chưa nhập Gemini API Key. Hãy dán key vào mục \"Kết nối AI (Gemini)\" ở trên để chấm bài thật.",
+            "Bạn chưa nhập API Key. Hãy chọn Gemini hoặc ChatGPT và dán key vào mục \"Kết nối AI\" ở trên để chấm bài thật.",
             true
           );
           return;
